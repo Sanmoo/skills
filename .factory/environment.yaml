@@ -1,0 +1,13 @@
+# Environment the Software Factory prepares for this repository (read at the base tip, trusted as declared).
+# The guest template already ships git, bash, curl, python3, docker and gh. Alpine v3.23 keeps only the current build of a package:
+# when an exact version here leaves the mirror, new preparations are refused until it is updated.
+# mise.toml pins Node 22; Alpine v3.23 only ships Node 24, which runs the plain-Node check scripts. gitleaks (examples/typescript)
+# is not packaged for Alpine, so the example's secrets Gate is unavailable in the Factory guest.
+schemaVersion: 1
+apk:
+  - name: nodejs
+    version: 24.22.3-r0
+  - name: npm
+    version: 11.11.0-r0
+  - name: make
+    version: 4.4.1-r3
