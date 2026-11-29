@@ -1,140 +1,166 @@
-// Validation by change: which checks run, over which scope. Pure functions of
-// the policy, the change, and the dependency graph, so equivalent changes
-// under the same policy select the same checks over the same scopes.
-import { createHash } from "node:crypto";
+// Deterministic selection: from the change, the dependency information and the
+// versioned policy, decide which checks run over which scope. It does no I/O,
+// so equivalent inputs always give the same plan.
+import { matchesAny } from "./lib.mjs";
 
-const SOURCE = /\.(ts|mts|mjs|cjs|js)$/;
-
-/** Turns a policy glob (`**`, `*`) into an anchored regular expression. */
-export function globToRegExp(glob) {
-  let pattern = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === "*" && glob[i + 1] === "*") {
-      const slash = glob[i + 2] === "/";
-      pattern += slash ? "(?:.*/)?" : ".*";
-      i += slash ? 2 : 1;
-    } else if (c === "*") pattern += "[^/]*";
-    else pattern += /[.+?^${}()|[\]\\]/.test(c) ? `\\${c}` : c;
-  }
-  return new RegExp(`^${pattern}$`);
-}
-
-export function matchesAny(file, globs) {
-  return globs.some((glob) => globToRegExp(glob).test(file));
-}
-
-export function policyVersion(text, policy) {
-  return `${String(policy.version)}+sha256:${createHash("sha256").update(text).digest("hex").slice(0, 12)}`;
-}
-
-/** Files that depend on any of `files`, transitively, from a module -> dependencies map. */
-export function dependents(files, graph) {
+function dependentsOf(seeds, { imports, declared, files }) {
   const reverse = new Map();
-  for (const [module, deps] of graph) {
-    for (const dep of deps) {
-      if (!reverse.has(dep)) reverse.set(dep, new Set());
-      reverse.get(dep).add(module);
-    }
+  for (const [from, targets] of imports) {
+    for (const target of targets) reverse.set(target, [...(reverse.get(target) ?? []), from]);
   }
-  const seen = new Set(files);
-  const queue = [...files];
+  const affected = new Set(seeds);
+  const queue = [...seeds];
   while (queue.length > 0) {
-    for (const parent of reverse.get(queue.shift()) ?? []) {
-      if (!seen.has(parent)) {
-        seen.add(parent);
-        queue.push(parent);
+    const file = queue.shift();
+    const next = [...(reverse.get(file) ?? [])];
+    for (const rule of declared) {
+      if (matchesAny(file, [rule.on]))
+        next.push(...files.filter((f) => matchesAny(f, [rule.dependents])));
+    }
+    for (const dependent of next) {
+      if (!affected.has(dependent)) {
+        affected.add(dependent);
+        queue.push(dependent);
       }
     }
   }
-  return [...seen].filter((file) => !files.includes(file)).sort();
+  return affected;
 }
 
-/**
- * Why the change's impact cannot be reduced, or undefined when it can.
- * `change` is `{ files, deleted, outside }` or `{ widened }`; `graph` is a
- * Map, with the modules holding an unresolvable import in `graph.unresolved`,
- * or undefined when the dependency information could not be built.
- */
-export function wideningReason(change, policy, graph) {
-  if (change.widened) return `impact unknown: ${change.widened}`;
-  if (change.outside?.length > 0)
-    return `impact unknown: the change touches paths outside the project: ${change.outside.join(", ")}`;
-  const shared = change.files.filter((file) => matchesAny(file, policy.sharedConfiguration));
-  if (shared.length > 0) return `shared configuration changed: ${shared.join(", ")}`;
-  if (graph === undefined) return "impact unknown: the dependency graph could not be built";
-  if (graph.unresolved?.length > 0)
-    return `impact unknown: the graph cannot place an import in ${graph.unresolved.join(", ")}`;
-  const inRoots = (file) =>
-    SOURCE.test(file) && policy.dependencyRoots.some((root) => file.startsWith(`${root}/`));
-  const deleted = change.files.filter((file) => inRoots(file) && change.deleted.includes(file));
-  if (deleted.length > 0)
-    return `impact unknown: deleted modules have no place in the graph: ${deleted.join(", ")}`;
-  const unplaced = change.files.filter((file) => inRoots(file) && !graph.has(file));
-  if (unplaced.length > 0) return `impact unknown: the graph cannot place ${unplaced.join(", ")}`;
-  return undefined;
+function wideningReasons(change, graph, policy) {
+  const reasons = [];
+  if (!change.established) reasons.push(`the change cannot be established: ${change.reason}`);
+  for (const file of change.files) {
+    if (file.outside) {
+      reasons.push(
+        matchesAny(file.repoPath, policy.sharedConfigurationOutsideProject)
+          ? `shared configuration outside the project changed: ${file.repoPath}`
+          : `a changed path lies outside the project the policy covers: ${file.repoPath}`,
+      );
+    } else if (matchesAny(file.path, policy.sharedConfiguration)) {
+      reasons.push(`shared configuration changed: ${file.path}`);
+    }
+  }
+  for (const entry of graph.unresolved) reasons.push(`an import the graph cannot place: ${entry}`);
+  return reasons;
 }
 
-function lastIntegral(check, integral) {
-  const result = integral?.checks?.[check.id];
-  if (result === undefined) return { outcome: "not recorded" };
+function estimate(check, scope) {
+  const perFile = check.costSecondsPerFile ?? 0;
+  return check.costSeconds + (Array.isArray(scope) ? perFile * scope.length : 0);
+}
+
+function wholeInput(check, files) {
+  return check.scope === "files"
+    ? files.filter((f) => matchesAny(f, check.appliesTo)).sort()
+    : "whole input";
+}
+
+function changeModeEntry(check, context) {
+  const { widened, affected, changedSource, established, files } = context;
+  if (check.scope === "changed") {
+    if (!established)
+      return { status: "selected", scope: "whole codebase (change not established)" };
+    return changedSource.length > 0
+      ? { status: "selected", scope: changedSource }
+      : { status: "not-applicable", scope: [] };
+  }
+  if (widened) return { status: "selected", scope: wholeInput(check, files) };
+  const touched = [...affected].filter((f) => matchesAny(f, check.appliesTo)).sort();
+  if (touched.length === 0) return { status: "not-applicable", scope: [] };
+  if (check.scope === "files") {
+    const present = touched.filter((f) => files.includes(f));
+    return present.length > 0
+      ? { status: "selected", scope: present }
+      : { status: "not-applicable", scope: [] };
+  }
+  return { status: "selected", scope: "whole input" };
+}
+
+function periodicEntry(check, context, integralStatus) {
+  const last = integralStatus?.results?.[check.id];
+  const lastResult = last === undefined ? "not recorded" : last.status;
+  const inScope =
+    context.widened || [...context.affected].some((f) => matchesAny(f, check.appliesTo));
   return {
-    outcome: result,
-    at: integral.finishedAt,
-    commit: integral.commit,
-    policyVersion: integral.policyVersion,
+    status: "periodic",
+    scope: "whole input, under integral validation",
+    lastResult,
+    lastRun: integralStatus?.finishedAt,
+    blocks: lastResult === "failed" && inScope,
+    cadence: check.periodic.cron,
   };
 }
 
-/**
- * The plan for one mode. Each entry is `{ check, decision, scope }` where
- * decision is "run", "not-applicable", "periodic", or "covered", and scope is
- * "whole", "changed", or a file list.
- */
-export function plan(mode, policy, change, graph, integral) {
-  if (mode === "integral") {
-    return {
-      widened: "integral validation runs every check over its whole input",
-      affected: null,
-      entries: policy.checks.map((check) =>
-        check.integral
-          ? { check, decision: "covered", reason: check.integral }
-          : { check, decision: "run", scope: "whole" },
+export function select({ mode, change, graph, policy, files, integralStatus, version }) {
+  const plan = { mode, policyVersion: version, budgetSeconds: policy.budgetSeconds, checks: [] };
+  if (mode === "fast" || mode === "integral") {
+    for (const check of policy.checks) {
+      if (mode === "fast" && check.tier !== "fast") continue;
+      const redundant =
+        mode === "integral" && check.cadence === "change" && check.scope === "changed";
+      plan.checks.push({
+        ...pick(check),
+        status: redundant ? "not-applicable" : "selected",
+        scope: redundant ? "covered by its periodic whole-codebase run" : wholeInput(check, files),
+      });
+    }
+    return plan;
+  }
+
+  const present = change.files.filter((f) => !f.outside && !f.deleted).map((f) => f.path);
+  const deleted = change.files.filter((f) => !f.outside && f.deleted).map((f) => f.path);
+  const reasons = wideningReasons(change, graph, policy);
+  const affected = dependentsOf([...present, ...deleted], {
+    imports: graph.imports,
+    declared: policy.declaredDependencies,
+    files,
+  });
+  const eligible = new RegExp(policy.mutationEligible ?? "^src/.+\\.ts$");
+  const context = {
+    widened: reasons.length > 0,
+    affected,
+    established: change.established,
+    changedSource: present.filter((f) => eligible.test(f)),
+    files,
+  };
+  Object.assign(plan, {
+    base: change.base,
+    comparison: change.comparison,
+    comparedAgainst: change.how,
+    widened: reasons,
+    changed: present,
+    deleted,
+    outside: change.files.filter((f) => f.outside).map((f) => f.repoPath),
+    affected: [...affected].filter((f) => !deleted.includes(f)).sort(),
+  });
+  for (const check of policy.checks) {
+    const entry =
+      check.cadence === "periodic"
+        ? periodicEntry(check, context, integralStatus)
+        : changeModeEntry(check, context);
+    plan.checks.push({ ...pick(check), ...entry });
+  }
+  const selected = plan.checks.filter((c) => c.status === "selected");
+  plan.requiredSeconds = selected.reduce(
+    (sum, c) =>
+      sum +
+      estimate(
+        policy.checks.find((p) => p.id === c.id),
+        c.scope,
       ),
+    0,
+  );
+  if (plan.requiredSeconds > policy.budgetSeconds) {
+    plan.inconclusive = {
+      reason: `the required validation is estimated at ${plan.requiredSeconds} s, beyond the approved budget of ${policy.budgetSeconds} s`,
+      decision:
+        "approve a larger budget in harness/policy.json for this change, split the change, or run integral validation",
     };
   }
-  const widened = wideningReason(change, policy, graph);
-  const affected = widened
-    ? null
-    : [...new Set([...change.files, ...dependents(change.files, graph)])].sort();
-  const entries = policy.checks.map((check) => {
-    if (check.cadence === "periodic") {
-      const last = lastIntegral(check, integral);
-      const inScope =
-        affected === null || affected.some((file) => matchesAny(file, check.appliesTo));
-      return { check, decision: "periodic", last, blocking: last.outcome === "failed" && inScope };
-    }
-    // A check with its own changed-set rule keeps it when the selection
-    // widens; its whole-codebase run stays the periodic check.
-    if (widened)
-      return { check, decision: "run", scope: check.scope === "changed" ? "changed" : "whole" };
-    // A deleted file is part of the change, and its dependents are affected,
-    // but no check is handed a file that no longer exists.
-    const files = affected.filter(
-      (file) => matchesAny(file, check.appliesTo) && !change.deleted.includes(file),
-    );
-    const touched = affected.some((file) => matchesAny(file, check.appliesTo));
-    if (!touched) return { check, decision: "not-applicable" };
-    if (files.length === 0 && check.scope === "affected")
-      return { check, decision: "not-applicable" };
-    if (check.scope === "affected") return { check, decision: "run", scope: files };
-    return { check, decision: "run", scope: check.scope };
-  });
-  return { widened: widened ?? null, affected, entries };
+  return plan;
 }
 
-export function cost(entries) {
-  return entries
-    .filter((entry) => entry.decision === "run")
-    .reduce((sum, entry) => sum + entry.check.costSeconds, 0);
+function pick(check) {
+  return { id: check.id, gate: check.gate, tier: check.tier, cadence: check.cadence };
 }

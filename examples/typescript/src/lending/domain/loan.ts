@@ -1,61 +1,60 @@
-/** Days between the day a Loan is made and its Due Date, under the lending policy. */
-export const LOAN_PERIOD_DAYS = 14;
-
-const DAY_MS = 86_400_000;
-
-export type LoanId = string;
-
-/** A calendar day, written YYYY-MM-DD. */
+// Days are ISO calendar dates (YYYY-MM-DD): the lending policy counts whole
+// days, never times of day.
 export type Day = string;
 
+export const LOAN_PERIOD_DAYS = 21;
+
 export interface Loan {
-  readonly id: LoanId;
+  readonly id: string;
   readonly bookId: string;
   readonly borrower: string;
   readonly loanedOn: Day;
   readonly dueDate: Day;
-  readonly returnedOn: Day | null;
+  readonly returnedOn: Day | undefined;
 }
 
-export class InvalidLoan extends Error {
-  override readonly name = "InvalidLoan";
+export class BorrowerRequired extends Error {
+  constructor() {
+    super("A Loan is made to a Borrower");
+    this.name = "BorrowerRequired";
+  }
 }
 
 export class LoanAlreadyReturned extends Error {
-  override readonly name = "LoanAlreadyReturned";
+  constructor(id: string) {
+    super(`The Return of Loan ${id} is already recorded`);
+    this.name = "LoanAlreadyReturned";
+  }
 }
 
-export function dayOf(date: Date): Day {
+export function addDays(day: Day, days: number): Day {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
 
-function addDays(day: Day, days: number): Day {
-  return dayOf(new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS));
-}
-
-/** Makes a Loan of a Book to a Borrower, due LOAN_PERIOD_DAYS after `today`. */
-export function takeOnLoan(id: LoanId, bookId: string, borrower: string, today: Date): Loan {
+export function takeOnLoan(id: string, bookId: string, borrower: string, today: Day): Loan {
   const name = borrower.trim();
-  if (name === "") throw new InvalidLoan("a Loan needs a Borrower");
-  const loanedOn = dayOf(today);
+  if (name.length === 0) throw new BorrowerRequired();
   return {
     id,
     bookId,
     borrower: name,
-    loanedOn,
-    dueDate: addDays(loanedOn, LOAN_PERIOD_DAYS),
-    returnedOn: null,
+    loanedOn: today,
+    dueDate: addDays(today, LOAN_PERIOD_DAYS),
+    returnedOn: undefined,
   };
 }
 
-/** Records the Return of a Loan, which closes it. */
-export function recordReturn(loan: Loan, today: Date): Loan {
-  if (loan.returnedOn !== null)
-    throw new LoanAlreadyReturned(`Loan ${loan.id} was already returned`);
-  return { ...loan, returnedOn: dayOf(today) };
+export function recordReturn(loan: Loan, today: Day): Loan {
+  if (loan.returnedOn !== undefined) throw new LoanAlreadyReturned(loan.id);
+  return { ...loan, returnedOn: today };
 }
 
-/** An open Loan is Overdue once its Due Date has passed. */
-export function isOverdue(loan: Loan, today: Date): boolean {
-  return loan.returnedOn === null && dayOf(today) > loan.dueDate;
+export function isOpen(loan: Loan): boolean {
+  return loan.returnedOn === undefined;
+}
+
+export function isOverdue(loan: Loan, today: Day): boolean {
+  return isOpen(loan) && today > loan.dueDate;
 }

@@ -1,278 +1,233 @@
 // Rehearses the full Entry Point's two modes on disposable copies of the
-// project, each its own git repository with a controlled policy fixture.
-// Kept out of both Entry Points; run with `npm run rehearse-validation`. The
-// transcript it prints is run output and is not committed.
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+// project, with a controlled budget fixture where a scenario needs one. It is
+// outside both Entry Points; its transcript is run output and is not
+// committed - this script is what reproduces it.
+//
+//   1. a violation in an affected dependent is caught, by a selection that did
+//      not widen
+//   2. a shared configuration change widens the selection
+//   3. a required validation beyond the budget is inconclusive and starts
+//      nothing
+//   4. integral validation runs the periodic check that validation by change
+//      only reports
+//   5. a periodic failure covers the changes in its scope and only those
+//
+// Usage: node scripts/rehearse-validation.mjs [scenario number...]
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { disposableCopy } from "./disposable-copy.mjs";
 
-function repository(prefix, prepareBase) {
-  const copy = disposableCopy(prefix);
-  const git = (...args) => execFileSync("git", args, { cwd: copy.dir, stdio: "ignore" });
-  const commit = (message) => {
-    git("add", "-A");
-    git(
-      "-c",
-      "user.name=rehearsal",
-      "-c",
-      "user.email=rehearsal@example.invalid",
-      "commit",
-      "-q",
-      "--allow-empty",
-      "-m",
-      message,
-    );
-  };
-  git("init", "-q", "-b", "main");
-  prepareBase(copy.dir);
-  commit("base");
-  git("switch", "-q", "-c", "change");
-  commit("start the change");
-  return { ...copy, commit };
-}
+const check = (report, id) => report?.checks.find((c) => c.id === id);
+const changeCopy = (label) => {
+  const copy = disposableCopy(label);
+  copy.git("switch", "-qc", "change");
+  return copy;
+};
 
-function edit(dir, file, change) {
-  writeFileSync(join(dir, file), change(readFileSync(join(dir, file), "utf8")));
-}
-
-function policyFixture(dir, change) {
-  edit(dir, "harness/policy.json", (text) => JSON.stringify(change(JSON.parse(text))));
-  // A fixture is held to the same Format Gate as the policy it replaces.
-  execFileSync(
-    "node_modules/.bin/prettier",
-    ["--write", "--log-level", "warn", "harness/policy.json"],
-    {
-      cwd: dir,
+const scenarios = {
+  1: {
+    title: "a violation in an affected dependent is caught by a selection that did not widen",
+    run(expect) {
+      const copy = changeCopy("rehearse-dependent");
+      try {
+        // The edit is to the domain model; the violation is in its unit test,
+        // which the change does not touch and which now fails.
+        copy.edit("src/lending/domain/loan.ts", "LOAN_PERIOD_DAYS = 21", "LOAN_PERIOD_DAYS = 14");
+        const status = copy.run("make", ["check"]);
+        const report = copy.report("reports/validation.json");
+        const unit = check(report, "unit-tests");
+        expect(status !== 0, "the Entry Point exits non-zero");
+        expect(
+          report?.widened.length === 0,
+          `the selection did not widen (${report?.widened.join("; ")})`,
+        );
+        expect(
+          report?.changed.join() === "src/lending/domain/loan.ts",
+          "only the domain file changed",
+        );
+        expect(
+          unit?.scope.includes("test/unit/lending/loan.test.ts"),
+          "the dependent test is in scope",
+        );
+        expect(
+          unit?.status === "failed",
+          "the Unit tests Gate caught the violation in the dependent",
+        );
+      } finally {
+        copy.remove();
+      }
     },
-  );
-}
-
-function entryPoint(dir, mode = "change", env = {}) {
-  const run = spawnSync("make", ["--no-print-directory", "check", `MODE=${mode}`], {
-    cwd: dir,
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-  });
-  const output = `${run.stdout}${run.stderr}`;
-  outputs.push(output);
-  const report = JSON.parse(readFileSync(join(dir, "reports/validation.json"), "utf8"));
-  return { status: run.status, output, report };
-}
-
-let outputs = [];
-const entry = (report, id) => report.checks.find((check) => check.id === id);
-const results = [];
-
-function scenario(name, body) {
-  console.log(`\n=== ${name}`);
-  const failures = [];
-  outputs = [];
-  const expect = (condition, what) => {
-    if (!condition) failures.push(what);
-  };
-  try {
-    body(expect);
-  } catch (error) {
-    failures.push(`threw: ${error.stack}`);
-  }
-  for (const failure of failures) console.log(`  ✘ ${failure}`);
-  if (failures.length > 0) {
-    for (const output of outputs)
-      console.log(`--- Entry Point output (tail)\n${output.split("\n").slice(-25).join("\n")}`);
-  }
-  console.log(failures.length === 0 ? "  ✔ as expected" : "  ✘ not as expected");
-  results.push(failures.length === 0);
-}
-
-scenario("a violation in an affected dependent is caught, not just listed", (expect) => {
-  const repo = repository("rehearsal-dependent-", (dir) =>
-    edit(
-      dir,
-      "src/lending/application/lending-service.ts",
-      (t) => `${t}\nconst unusedRehearsal = 1;\n`,
-    ),
-  );
-  try {
-    edit(
-      repo.dir,
-      "src/catalog/index.ts",
-      (t) => `${t}// a harmless change to the Catalog's public interface\n`,
-    );
-    const { status, report, output } = entryPoint(repo.dir);
-    expect(
-      status !== 0 && report.outcome === "failed",
-      `non-zero and failed, got ${String(status)} ${report.outcome}`,
-    );
-    expect(report.widened === null, "the selection is not widened");
-    expect(
-      report.affected.includes("src/lending/application/lending-service.ts"),
-      "the dependent is affected",
-    );
-    expect(report.failed?.id === "lint", `Lint fails, got ${JSON.stringify(report.failed)}`);
-    expect(
-      entry(report, "lint").scope.includes("src/lending/application/lending-service.ts"),
-      "Lint verified the dependent",
-    );
-    expect(
-      output.includes("lending-service.ts") && output.includes("unusedRehearsal"),
-      "the dependent's violation is named",
-    );
-  } finally {
-    repo.remove();
-  }
-});
-
-scenario("a shared configuration change widens the selection", (expect) => {
-  const repo = repository("rehearsal-widen-", (dir) =>
-    edit(dir, "src/catalog/domain/book.ts", (t) =>
-      t.replace("  const bookId", "      const bookId"),
-    ),
-  );
-  try {
-    edit(repo.dir, ".prettierrc.json", (t) => t.replace("{", '{\n  "semi": true,'));
-    const { status, report } = entryPoint(repo.dir);
-    expect(
-      status !== 0 && report.outcome === "failed",
-      `non-zero and failed, got ${String(status)} ${report.outcome}`,
-    );
-    expect(
-      /shared configuration changed: \.prettierrc\.json/.test(report.widened ?? ""),
-      `widened, got ${String(report.widened)}`,
-    );
-    expect(
-      report.checks
-        .filter((c) => c.decision === "run")
-        .every((c) => c.scope === (c.id === "mutation" ? "changed" : "whole")),
-      "every applicable check runs over its whole input; Mutation keeps its changed set",
-    );
-    expect(
-      report.failed?.id === "format",
-      `Format catches the untouched file, got ${JSON.stringify(report.failed)}`,
-    );
-  } finally {
-    repo.remove();
-  }
-});
-
-scenario("required validation beyond the budget is inconclusive and starts nothing", (expect) => {
-  const repo = repository("rehearsal-budget-", (dir) =>
-    policyFixture(dir, (p) => ({ ...p, budgetSeconds: 100 })),
-  );
-  try {
-    edit(repo.dir, "src/lending/domain/loan.ts", (t) => `${t}// a change to the core domain\n`);
-    const { status, report, output } = entryPoint(repo.dir);
-    expect(status !== 0, `non-zero, got ${String(status)}`);
-    expect(report.outcome === "inconclusive", `inconclusive, got ${report.outcome}`);
-    expect(
-      report.checks.every((c) => c.outcome === undefined),
-      "no check has an outcome",
-    );
-    expect(!output.includes("▶"), "no check was started");
-    expect(
-      !existsSync(join(repo.dir, "reports/mutation")) && !existsSync(join(repo.dir, "reports/e2e")),
-      "no expensive check left output",
-    );
-    expect(
-      /beyond the 100 s budget/.test(output) && /To proceed/.test(output),
-      "the decision needed is named",
-    );
-  } finally {
-    repo.remove();
-  }
-});
-
-scenario(
-  "integral validation runs the periodic check validation by change only reports",
-  (expect) => {
-    const keep = new Set(["format", "mutation-whole"]);
-    const repo = repository("rehearsal-integral-", (dir) =>
-      policyFixture(dir, (p) => ({ ...p, checks: p.checks.filter((c) => keep.has(c.id)) })),
-    );
-    try {
-      edit(repo.dir, "src/lending/domain/loan.ts", (t) => `${t}// a change to the core domain\n`);
-      const before = entryPoint(repo.dir);
-      expect(before.status === 0, `change mode green, got ${String(before.status)}`);
-      expect(
-        entry(before.report, "mutation-whole").decision === "periodic",
-        "change mode reports it as periodic",
-      );
-      expect(
-        entry(before.report, "mutation-whole").last.outcome === "not recorded",
-        "with no integral result yet",
-      );
-      expect(
-        /not integral verification/.test(before.output),
-        "the green result does not claim integral verification",
-      );
-
-      const integral = entryPoint(repo.dir, "integral");
-      expect(integral.status === 0, `integral green, got ${String(integral.status)}`);
-      expect(
-        entry(integral.report, "mutation-whole").outcome === "passed",
-        "integral validation ran it",
-      );
-      const after = entryPoint(repo.dir);
-      expect(
-        entry(after.report, "mutation-whole").last.outcome === "passed",
-        "change mode now reports the last integral result",
-      );
-    } finally {
-      repo.remove();
-    }
   },
-);
-
-scenario(
-  "a periodic failure blocks a change in its scope and is reported to an independent one",
-  (expect) => {
-    const keep = new Set(["format", "mutation-whole"]);
-    const repo = repository("rehearsal-periodic-", (dir) => {
-      policyFixture(dir, (p) => ({ ...p, checks: p.checks.filter((c) => keep.has(c.id)) }));
-    });
-    try {
-      // The fixture lives outside the copy, so it is not part of the change.
-      const status = join(tmpdir(), `integral-fixture-${String(process.pid)}.json`);
-      writeFileSync(
-        status,
-        JSON.stringify({
+  2: {
+    title: "a shared configuration change widens the selection",
+    run(expect) {
+      const copy = changeCopy("rehearse-widen");
+      try {
+        copy.edit(".prettierrc.json", '"printWidth": 100', '"printWidth": 100,\n  "semi": true');
+        const status = copy.run("make", ["check"]);
+        const report = copy.report("reports/validation.json");
+        expect(status === 0, "the widened validation is green");
+        expect(
+          report?.widened.some((r) => r.includes(".prettierrc.json")),
+          "it names the shared configuration",
+        );
+        const perChange =
+          report?.checks.filter((c) => c.cadence === "change" && c.scope !== undefined) ?? [];
+        const whole = perChange.filter((c) => c.id !== "mutation");
+        expect(
+          whole.every((c) => c.status === "passed"),
+          "every other per-change check ran",
+        );
+        expect(
+          check(report, "unit-tests")?.scope.length === 3,
+          "a file-scoped check ran over its whole input, not the change",
+        );
+        expect(
+          check(report, "mutation")?.status === "not-applicable",
+          "Mutation kept its changed set: no source",
+        );
+        expect(
+          check(report, "mutation-integral")?.status === "periodic",
+          "the periodic check stayed periodic",
+        );
+      } finally {
+        copy.remove();
+      }
+    },
+  },
+  3: {
+    title: "a required validation beyond the budget is inconclusive and starts nothing",
+    run(expect) {
+      const copy = disposableCopy("rehearse-budget");
+      try {
+        // The budget fixture is part of the base, so the change itself does
+        // not touch the policy.
+        copy.edit("harness/policy.json", '"budgetSeconds": 2400', '"budgetSeconds": 1');
+        copy.git("commit", "-qam", "budget fixture");
+        copy.git("switch", "-qc", "change");
+        copy.edit(
+          "src/catalog/domain/book.ts",
+          "export interface Book",
+          "// A Book.\nexport interface Book",
+        );
+        const status = copy.run("make", ["check"]);
+        const report = copy.report("reports/validation.json");
+        expect(status !== 0, "the Entry Point exits non-zero");
+        expect(report?.outcome === "inconclusive", "the outcome is inconclusive");
+        expect(
+          /decision|budget/.test(report?.inconclusive?.decision ?? ""),
+          "it names the decision needed",
+        );
+        expect(
+          report?.checks.every((c) => c.seconds === undefined),
+          "no check was started",
+        );
+        expect(
+          !existsSync(path.join(copy.project, "reports/mutation")),
+          "the mutation run never started",
+        );
+      } finally {
+        copy.remove();
+      }
+    },
+  },
+  4: {
+    title: "integral validation runs the periodic check that validation by change only reports",
+    run(expect) {
+      const copy = changeCopy("rehearse-integral");
+      try {
+        copy.edit(
+          "src/catalog/domain/book.ts",
+          "export interface Book",
+          "// A Book.\nexport interface Book",
+        );
+        const byChange = copy.run("make", ["check"]);
+        const change = copy.report("reports/validation.json");
+        expect(byChange === 0, "validation by change is green");
+        expect(
+          check(change, "mutation-integral")?.status === "periodic",
+          "it only reports the periodic check",
+        );
+        expect(
+          check(change, "mutation-integral")?.lastResult === "not recorded",
+          "with no integral result yet",
+        );
+        const integral = copy.run("make", ["check", "MODE=integral"]);
+        const record = copy.report("reports/integral-status.json");
+        expect(integral === 0, "integral validation is green");
+        expect(
+          record?.results["mutation-integral"]?.status === "passed",
+          "it ran the periodic check",
+        );
+        const after = copy.run("make", ["check"]);
+        expect(after === 0, "validation by change reads the integral result");
+        expect(
+          check(copy.report("reports/validation.json"), "mutation-integral")?.lastResult ===
+            "passed",
+          "and reports the last integral result",
+        );
+      } finally {
+        copy.remove();
+      }
+    },
+  },
+  5: {
+    title: "a periodic failure covers the changes in its scope and only those",
+    run(expect) {
+      const copy = changeCopy("rehearse-periodic");
+      try {
+        const failed = {
           finishedAt: "fixture",
-          commit: "fixture",
-          checks: { "mutation-whole": "failed" },
-        }),
-      );
-      const env = { HARNESS_INTEGRAL_STATUS: status };
-      edit(repo.dir, "GLOSSARY.md", (t) =>
-        t.replace("A small public library", "A small, public library"),
-      );
-      const independent = entryPoint(repo.dir, "change", env);
-      expect(
-        independent.status === 0,
-        `an independent change proceeds, got ${String(independent.status)}`,
-      );
-      expect(
-        /last integral result: failed/.test(independent.output),
-        "and the failure is still reported",
-      );
-      edit(
-        repo.dir,
-        "src/lending/domain/loan.ts",
-        (t) => `${t}// a change in the failed check's scope\n`,
-      );
-      const covered = entryPoint(repo.dir, "change", env);
-      expect(
-        covered.status !== 0 && covered.report.outcome === "failed",
-        `a change in its scope is not green, got ${String(covered.status)} ${covered.report.outcome}`,
-      );
-    } finally {
-      repo.remove();
-    }
+          results: { "mutation-integral": { status: "failed" } },
+        };
+        copy.write("reports/integral-status.json", JSON.stringify(failed));
+        copy.write("docs/note.md", "# A note\n\nIndependent of the source.\n");
+        const independent = copy.run("make", ["check"]);
+        const free = copy.report("reports/validation.json");
+        expect(independent === 0, "a demonstrably independent change proceeds");
+        expect(
+          check(free, "mutation-integral")?.lastResult === "failed",
+          "with the failure still reported",
+        );
+        copy.edit(
+          "src/catalog/domain/book.ts",
+          "export interface Book",
+          "// A Book.\nexport interface Book",
+        );
+        const covered = copy.run("make", ["check"]);
+        const blocked = copy.report("reports/validation.json");
+        expect(covered !== 0, "a change in the failed check's scope is not green");
+        expect(
+          check(blocked, "mutation-integral")?.blocks === true,
+          "the failure is reported against it",
+        );
+      } finally {
+        copy.remove();
+      }
+    },
   },
-);
+};
 
-const passed = results.filter(Boolean).length;
-console.log(
-  `\n${String(passed)}/${String(results.length)} rehearsal scenarios behaved as expected`,
-);
-process.exit(passed === results.length ? 0 : 1);
+const wanted = process.argv.slice(2);
+const results = [];
+for (const [number, scenario] of Object.entries(scenarios)) {
+  if (wanted.length > 0 && !wanted.includes(number)) continue;
+  console.log(`\n######## Rehearsal ${number}: ${scenario.title}`);
+  const failures = [];
+  try {
+    scenario.run((ok, what) => {
+      console.log(`######## ${ok ? "✔" : "✘"} ${what}`);
+      if (!ok) failures.push(what);
+    });
+  } catch (error) {
+    failures.push(`the scenario could not run: ${error.message}`);
+  }
+  results.push({ number, title: scenario.title, failures });
+}
+console.log("\nRehearsal:");
+for (const r of results) {
+  console.log(
+    `  ${r.failures.length === 0 ? "✔" : "✘"} ${r.number}. ${r.title}${r.failures.length ? ` - ${r.failures.join("; ")}` : ""}`,
+  );
+}
+process.exit(results.every((r) => r.failures.length === 0) ? 0 : 1);

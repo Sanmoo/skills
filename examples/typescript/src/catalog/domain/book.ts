@@ -1,19 +1,17 @@
-export type BookId = string;
-
 export interface Book {
-  readonly id: BookId;
+  readonly id: string;
   readonly title: string;
 }
 
-export class InvalidBook extends Error {
-  override readonly name = "InvalidBook";
+export class BookTitleRequired extends Error {
+  constructor() {
+    super("A Book needs a title to be registered in the Catalog");
+    this.name = "BookTitleRequired";
+  }
 }
 
-/** Registers a Book under the id the library gives it. */
 export function registerBook(id: string, title: string): Book {
-  const bookId = id.trim();
-  const bookTitle = title.trim();
-  if (bookId === "") throw new InvalidBook("a Book needs an id");
-  if (bookTitle === "") throw new InvalidBook("a Book needs a title");
-  return { id: bookId, title: bookTitle };
+  const trimmed = title.trim();
+  if (trimmed.length === 0) throw new BookTitleRequired();
+  return { id, title: trimmed };
 }

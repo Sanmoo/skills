@@ -1,64 +1,60 @@
-import type { CatalogService } from "../../catalog/index.js";
-import { isOverdue, recordReturn, takeOnLoan, type Loan, type LoanId } from "../domain/loan.js";
+import {
+  isOpen,
+  isOverdue,
+  recordReturn,
+  takeOnLoan,
+  type Day,
+  type Loan,
+} from "../domain/loan.js";
 
 export interface LoanRepository {
   save(loan: Loan): Promise<void>;
-  findById(id: LoanId): Promise<Loan | undefined>;
+  findById(id: string): Promise<Loan | undefined>;
 }
 
-/** What Lending needs from the Catalog: whether it holds a Book. */
-export type BookLookup = Pick<CatalogService, "find">;
-
-export interface LendingDependencies {
-  readonly books: BookLookup;
-  readonly loans: LoanRepository;
-  readonly today: () => Date;
-  readonly newLoanId: () => LoanId;
-}
+// What Lending needs from the Catalog: whether a Book is registered there.
+export type BookLookup = (bookId: string) => Promise<boolean>;
 
 export interface LoanView extends Loan {
+  readonly open: boolean;
   readonly overdue: boolean;
 }
 
-export class BookNotFound extends Error {
-  override readonly name = "BookNotFound";
-}
+export type LoanRequest = { kind: "loaned"; loan: LoanView } | { kind: "book-not-found" };
 
-export class LoanNotFound extends Error {
-  override readonly name = "LoanNotFound";
-}
+export type ReturnRequest =
+  { kind: "returned"; loan: LoanView } | { kind: "loan-not-found" } | { kind: "already-returned" };
 
 export class LendingService {
-  constructor(private readonly deps: LendingDependencies) {}
+  constructor(
+    private readonly loans: LoanRepository,
+    private readonly bookIsRegistered: BookLookup,
+    private readonly newId: () => string,
+    private readonly today: () => Day,
+  ) {}
 
-  /** Lends a Book the Catalog holds to a Borrower. */
-  async lend(bookId: string, borrower: string): Promise<LoanView> {
-    const book = await this.deps.books.find(bookId);
-    if (book === undefined) throw new BookNotFound(`Book ${bookId} is not in the Catalog`);
-    const loan = takeOnLoan(this.deps.newLoanId(), book.id, borrower, this.deps.today());
-    await this.deps.loans.save(loan);
-    return this.view(loan);
+  async lend(bookId: string, borrower: string): Promise<LoanRequest> {
+    if (!(await this.bookIsRegistered(bookId))) return { kind: "book-not-found" };
+    const loan = takeOnLoan(this.newId(), bookId, borrower, this.today());
+    await this.loans.save(loan);
+    return { kind: "loaned", loan: this.view(loan) };
   }
 
-  /** Consults a Loan, including whether it is Overdue today. */
-  async consult(id: LoanId): Promise<LoanView> {
-    return this.view(await this.load(id));
+  async consult(id: string): Promise<LoanView | undefined> {
+    const loan = await this.loans.findById(id);
+    return loan === undefined ? undefined : this.view(loan);
   }
 
-  /** Records the Return of a Loan. */
-  async recordReturn(id: LoanId): Promise<LoanView> {
-    const returned = recordReturn(await this.load(id), this.deps.today());
-    await this.deps.loans.save(returned);
-    return this.view(returned);
-  }
-
-  private async load(id: LoanId): Promise<Loan> {
-    const loan = await this.deps.loans.findById(id);
-    if (loan === undefined) throw new LoanNotFound(`Loan ${id} does not exist`);
-    return loan;
+  async recordReturn(id: string): Promise<ReturnRequest> {
+    const loan = await this.loans.findById(id);
+    if (loan === undefined) return { kind: "loan-not-found" };
+    if (!isOpen(loan)) return { kind: "already-returned" };
+    const returned = recordReturn(loan, this.today());
+    await this.loans.save(returned);
+    return { kind: "returned", loan: this.view(returned) };
   }
 
   private view(loan: Loan): LoanView {
-    return { ...loan, overdue: isOverdue(loan, this.deps.today()) };
+    return { ...loan, open: isOpen(loan), overdue: isOverdue(loan, this.today()) };
   }
 }

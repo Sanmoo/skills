@@ -1,0 +1,26 @@
+{
+  "$comment": "Guide pointers Gate config. Every relative link and file path in the guides must resolve. A command is one of the project's build, test or check tools followed by an argument; it must be an Entry Point or a mode of the full one. Operational commands, such as git, are not listed and are not commands in this sense.",
+  "guides": ["AGENTS.md", "GLOSSARY.md", "docs/guides/**/*.md", "docs/adr/**/*.md"],
+  "tools": [
+    "make",
+    "npm",
+    "npx",
+    "node",
+    "tsc",
+    "tsx",
+    "vitest",
+    "eslint",
+    "prettier",
+    "cucumber-js",
+    "stryker",
+    "depcruise",
+    "jscpd",
+    "gitleaks"
+  ],
+  "entryPoints": [
+    "make check",
+    "make check-fast",
+    "make check MODE=change",
+    "make check MODE=integral"
+  ]
+}

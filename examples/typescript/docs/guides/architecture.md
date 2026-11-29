@@ -2,26 +2,22 @@
 
 ## Intent
 
-The service is a modular monolith with one module per bounded context under `src/`: one deployable, so a change across contexts is one change, and one module per context, so each model keeps its own language. A boundary is cheap to split later and costly to merge, which is why there are only two contexts.
+The service is a modular monolith with one module per bounded context under `src/`, named as in [GLOSSARY.md](../../GLOSSARY.md). One deployable keeps the day-zero cost low; one module per context keeps each model and its language apart, so a context can later become a service of its own without untangling it first. The delivery root (`src/http/` and the composition in `src/main.ts`) is not a context: it translates requests into calls on each context's public interface and holds no domain rule.
 
-Boundaries are enforced rather than trusted. A boundary that only a reviewer guards erodes one convenient import at a time; the Context boundaries and Dependency rule Gates make the erosion fail instead.
-
-- A context exposes itself only through its public interface, `src/catalog/index.ts` or `src/lending/index.ts`. Everything else in it is private.
-- A context may depend only on the contexts the context map declares, and the declared graph is acyclic.
-- A domain model imports nothing but its own domain: no adapter, application service, delivery code, framework, or database client. Its application layer orchestrates it; its adapters connect it to infrastructure.
-- `src/http/` and `src/main.ts` are the delivery root, not a context: they compose the contexts' public interfaces and nothing deeper.
+Boundaries are enforced rather than trusted, because an import that crosses a boundary is cheap to write and expensive to find later. Lending is the core context; its modules carry the stricter mutation threshold.
 
 ## Judgment
 
-- A new concept belongs in an existing context when it is defined in that context's glossary language and changes for the same reasons as that context's model. When the same word starts to mean two things, or a concept needs its own lifecycle and language, propose a new context.
-- A new context, or a new dependency between contexts, is a change to the context map: make it there first and say why in the change.
-- Prefer passing what a context needs from another through a narrow port typed from the other context's public interface, as Lending does with the Catalog.
-- Open an ADR when a decision is hard to reverse, surprising without its context, and the result of a real trade-off, such as giving a context its own database or splitting a context into a service.
+- A new concept belongs to the context whose language already defines it. When it needs a term no context defines, settle the term in the glossary first.
+- One word meaning two things is evidence of two contexts. Prefer splitting a context later over merging two now: a split is cheap, a merge is not.
+- A context reaches another only through that context's `index.ts`, and only along a dependency the context map declares. When a change needs a new dependency, change the map in the same change and say why.
+- Keep the domain model free of infrastructure: a domain module imports only its own context's domain. Ports live in the application layer; adapters implement them.
+- Open an ADR when a decision is hard to reverse, surprising without its context, and the result of a real trade-off, such as another shape than a modular monolith or one database per context.
 
 ## Pointers
 
-- The context map, with the core context: [.dependency-cruiser.contexts.cjs](../../.dependency-cruiser.contexts.cjs).
-- Context boundaries Gate config: [.dependency-cruiser.boundaries.cjs](../../.dependency-cruiser.boundaries.cjs).
-- Dependency rule Gate config: [.dependency-cruiser.domain.cjs](../../.dependency-cruiser.domain.cjs).
-- The core-context mutation threshold: [harness/mutation.json](../../harness/mutation.json).
-- Why one Postgres serves both contexts: [ADR 0001](../adr/0001-schema-per-context.md).
+- The context map, with each context's subdomain kind and allowed dependencies: [harness/contexts.json](../../harness/contexts.json).
+- The context boundaries rules generated from it: [.dependency-cruiser.boundaries.cjs](../../.dependency-cruiser.boundaries.cjs).
+- The dependency rule for domain models: [.dependency-cruiser.domain.cjs](../../.dependency-cruiser.domain.cjs).
+- The mutation thresholds, the core one included: [harness/mutation.json](../../harness/mutation.json).
+- The composition of the deliverable as it ships: [src/main.ts](../../src/main.ts).

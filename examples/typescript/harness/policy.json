@@ -1,14 +1,10 @@
 {
-  "$comment": "Selection policy of the full Entry Point (make check). Read by scripts/run-mode.mjs. Changing this file widens validation by change to every check.",
-  "version": 1,
-  "budgetSeconds": 2400,
+  "$comment": "The selection policy of the full Entry Point. scripts/selection.mjs reads it to decide which checks validation by change runs and over which scope; integral validation runs every check over its whole input. How each check runs lives in scripts/gates.mjs. Paths are relative to this project; a changed path outside it widens the selection.",
   "base": "main",
-  "dependencyRoots": ["src", "test", "features"],
+  "budgetSeconds": 2400,
   "sharedConfiguration": [
     "package.json",
     "package-lock.json",
-    ".gitignore",
-    ".githooks/**",
     "mise.toml",
     "Makefile",
     "tsconfig.json",
@@ -17,167 +13,186 @@
     "eslint.metrics.config.mjs",
     ".prettierrc.json",
     ".prettierignore",
+    ".gitignore",
     ".dependency-cruiser.*.cjs",
     ".jscpd.json",
     ".gitleaks.toml",
     "stryker.config.mjs",
-    "vitest.config.ts",
-    "vitest.mutation.config.ts",
+    "vitest.*.config.ts",
     "cucumber.mjs",
     "harness/**",
     "scripts/**",
-    "test/support/**",
-    "features/support/**"
+    ".githooks/**"
+  ],
+  "sharedConfigurationOutsideProject": [".github/workflows/**", ".gitignore"],
+  "declaredDependencies": [
+    {
+      "dependents": "features/**",
+      "on": "src/**",
+      "reason": "the scenarios run the built artifact as its own process, which no import graph shows"
+    },
+    {
+      "dependents": "test/integration/**/*.test.ts",
+      "on": "test/integration/postgres.global.ts",
+      "reason": "Vitest loads the global setup from its config, not through an import"
+    },
+    {
+      "dependents": "{src,test,features}/**/*.ts",
+      "on": "GLOSSARY.md",
+      "reason": "the Avoided terms Gate reads every identifier against the glossary"
+    }
   ],
   "checks": [
     {
       "id": "format",
       "gate": "Format",
       "tier": "fast",
-      "appliesTo": ["**"],
-      "scope": "affected",
       "cadence": "change",
+      "appliesTo": ["**/*.{ts,mjs,cjs,json,md,yml,yaml}"],
+      "scope": "files",
       "costSeconds": 5
     },
     {
       "id": "lint",
       "gate": "Lint",
       "tier": "fast",
-      "appliesTo": ["**/*.ts", "**/*.mjs", "**/*.cjs"],
-      "scope": "affected",
       "cadence": "change",
-      "costSeconds": 30
+      "appliesTo": ["**/*.{ts,mjs,cjs}"],
+      "scope": "files",
+      "costSeconds": 20
     },
     {
       "id": "types",
       "gate": "Types",
       "tier": "fast",
-      "appliesTo": ["**/*.ts"],
-      "scope": "whole",
       "cadence": "change",
+      "appliesTo": ["**/*.ts"],
+      "scope": "suite",
       "costSeconds": 10
     },
     {
-      "id": "unit",
+      "id": "unit-tests",
       "gate": "Unit tests",
       "tier": "fast",
-      "appliesTo": ["src/**/*.ts"],
-      "scope": "affected",
       "cadence": "change",
+      "appliesTo": ["test/unit/**/*.test.ts"],
+      "scope": "files",
       "costSeconds": 5
     },
     {
-      "id": "boundaries",
+      "id": "context-boundaries",
       "gate": "Context boundaries",
       "tier": "fast",
-      "appliesTo": ["src/**"],
-      "scope": "whole",
       "cadence": "change",
-      "costSeconds": 3
+      "appliesTo": ["src/**/*.ts"],
+      "scope": "files",
+      "costSeconds": 5
     },
     {
       "id": "dependency-rule",
       "gate": "Dependency rule",
       "tier": "fast",
-      "appliesTo": ["src/**"],
-      "scope": "whole",
       "cadence": "change",
-      "costSeconds": 3
+      "appliesTo": ["src/**/*.ts"],
+      "scope": "files",
+      "costSeconds": 5
     },
     {
-      "id": "metrics",
+      "id": "static-metrics",
       "gate": "Static metrics",
       "tier": "fast",
-      "appliesTo": ["src/**"],
-      "scope": "whole",
       "cadence": "change",
+      "appliesTo": ["{src,test,features}/**/*.ts"],
+      "scope": "suite",
       "costSeconds": 10
     },
     {
       "id": "secrets",
       "gate": "Secrets",
       "tier": "fast",
-      "appliesTo": ["**"],
-      "scope": "whole",
       "cadence": "change",
-      "costSeconds": 5
+      "appliesTo": ["**"],
+      "scope": "repository",
+      "costSeconds": 10
     },
     {
       "id": "avoided-terms",
       "gate": "Avoided terms",
       "tier": "fast",
-      "appliesTo": ["src/**", "test/**", "features/**", "GLOSSARY.md"],
-      "scope": "whole",
       "cadence": "change",
-      "costSeconds": 3
+      "appliesTo": ["{src,test,features,scripts}/**/*.{ts,mjs,cjs}"],
+      "scope": "files",
+      "costSeconds": 5
     },
     {
       "id": "guide-pointers",
       "gate": "Guide pointers",
       "tier": "fast",
-      "appliesTo": ["**"],
-      "scope": "whole",
       "cadence": "change",
+      "appliesTo": ["**"],
+      "scope": "suite",
       "costSeconds": 2
     },
     {
-      "id": "harness",
+      "id": "harness-tests",
       "gate": "Harness tests",
       "tier": "full",
-      "appliesTo": ["scripts/**", "harness/**", "test/harness/**"],
-      "scope": "whole",
       "cadence": "change",
-      "costSeconds": 20
+      "appliesTo": ["scripts/**", "harness/**", "test/harness/**"],
+      "scope": "suite",
+      "costSeconds": 10
     },
     {
-      "id": "integration",
+      "id": "integration-tests",
       "gate": "Integration tests",
       "tier": "full",
-      "appliesTo": ["src/**/*.ts"],
-      "scope": "affected",
       "cadence": "change",
+      "appliesTo": ["test/integration/**/*.test.ts"],
+      "scope": "files",
       "costSeconds": 60
     },
     {
-      "id": "e2e",
+      "id": "e2e-tests",
       "gate": "E2E tests",
       "tier": "full",
-      "appliesTo": ["src/**/*.ts", "features/**"],
-      "scope": "whole",
       "cadence": "change",
-      "costSeconds": 90
+      "appliesTo": ["features/**"],
+      "scope": "suite",
+      "costSeconds": 60
     },
     {
-      "id": "vulnerabilities",
+      "id": "dependency-vulnerabilities",
       "gate": "Dependency vulnerabilities",
       "tier": "full",
-      "appliesTo": ["**"],
-      "scope": "whole",
       "cadence": "change",
-      "costSeconds": 10
+      "appliesTo": ["**"],
+      "scope": "repository",
+      "costSeconds": 15
     },
     {
       "id": "mutation",
       "gate": "Mutation",
       "tier": "full",
+      "cadence": "change",
       "appliesTo": ["src/**/*.ts"],
       "scope": "changed",
-      "cadence": "change",
-      "costSeconds": 600,
-      "integral": "covered by mutation-whole, which mutates every file this check could"
+      "costSeconds": 30,
+      "costSecondsPerFile": 15
     },
     {
-      "id": "mutation-whole",
+      "id": "mutation-integral",
       "gate": "Mutation",
       "tier": "full",
+      "cadence": "periodic",
       "appliesTo": ["src/**/*.ts"],
       "scope": "whole",
-      "cadence": "periodic",
-      "schedule": "weekly, Monday 03:00 UTC (.github/workflows/integral.yml), and on demand",
-      "cron": "0 3 * * 1",
-      "protectionBetweenRuns": "validation by change mutates every production file a change touches, at the same thresholds",
-      "residualRisk": "a weakened test can let a mutant survive in production code the change did not touch; the weekly run bounds how long that stays unseen",
-      "costSeconds": 900
+      "costSeconds": 300,
+      "periodic": {
+        "cron": "0 3 * * 1",
+        "schedule": ".github/workflows/integral.yml",
+        "protection": "Between executions, validation by change mutates every production file a change touches, so no changed line goes unmutated.",
+        "residualRisk": "A test change that weakens what an untouched production file's tests assert goes unnoticed until the next integral run, at most a week later."
+      }
     }
   ]
 }

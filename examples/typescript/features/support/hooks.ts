@@ -1,14 +1,15 @@
-import { AfterAll, BeforeAll } from "@cucumber/cucumber";
+import { AfterAll, BeforeAll, setDefaultTimeout } from "@cucumber/cucumber";
 import { startService, type RunningService } from "./service.js";
-import { LibraryWorld } from "./world.js";
+
+setDefaultTimeout(60_000);
 
 let service: RunningService | undefined;
 
-BeforeAll({ timeout: 180_000 }, async () => {
-  service = await startService();
-  LibraryWorld.baseUrl = service.baseUrl;
+BeforeAll({ timeout: 120_000 }, async function () {
+  service = await startService(process.env["E2E_ENTRY"] ?? "dist/main.js");
+  process.env["E2E_BASE_URL"] = service.baseUrl;
 });
 
-AfterAll({ timeout: 60_000 }, async () => {
+AfterAll({ timeout: 60_000 }, async function () {
   await service?.stop();
 });

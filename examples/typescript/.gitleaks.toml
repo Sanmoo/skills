@@ -1,14 +1,4 @@
-# Secrets Gate. The default rule set, extended. The path allowlist only stops
-# the working-tree scan from traversing third-party code and generated output;
-# it excludes no first-party file.
+# Secrets Gate: gitleaks' default rules, unchanged. No path or finding is
+# allowlisted; a tolerated finding would be recorded here with its decision.
 [extend]
 useDefault = true
-
-[allowlist]
-description = "third-party code and generated output"
-paths = [
-  '''(^|/)node_modules/''',
-  '''(^|/)dist/''',
-  '''(^|/)reports/''',
-  '''(^|/)\.stryker-tmp/''',
-]

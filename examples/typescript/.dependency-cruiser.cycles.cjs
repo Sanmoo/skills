@@ -1,13 +1,15 @@
 // Static metrics Gate, cycles: zero dependency cycles between modules.
+const { options } = require("./.dependency-cruiser.base.cjs");
+
 module.exports = {
   forbidden: [
     {
-      name: "no-cycles",
-      comment: "modules must not depend on each other in a cycle",
+      name: "no-circular",
+      comment: "modules form no dependency cycle",
       severity: "error",
       from: {},
       to: { circular: true },
     },
   ],
-  options: require("./.dependency-cruiser.base.cjs"),
+  options,
 };

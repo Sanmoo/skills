@@ -1,65 +1,69 @@
-// The files a change touches relative to the base branch: committed changes
-// since the merge base, the working tree, and untracked files. Shared by the
-// selection policy and the Mutation Gate, so both see the same change.
+// The change under validation: every path that differs from the comparison
+// base, including uncommitted and untracked files. The selection and every
+// changed-set Gate (Mutation) read it from here, so they share one base.
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { git, projectPrefix, readJson, repositoryRoot } from "./lib.mjs";
 
-/** The one base branch the selection and every changed-set Gate compare against. */
-export function baseBranch(policyBase) {
-  return process.env.MUTATION_BASE ?? policyBase;
+export function configuredBase(env = process.env, cwd = process.cwd()) {
+  return env.MUTATION_BASE || readJson(path.join(cwd, "harness/policy.json")).base;
 }
 
-/** Resolves the base branch, preferring origin so a stale local branch cannot change the measured set. */
-export function resolveBase(base, git) {
-  const remotes = (git(["remote"]) ?? "").split("\n").filter(Boolean);
-  const others = remotes.filter((remote) => remote !== "origin");
-  const candidates = [
-    `refs/remotes/origin/${base}`,
-    `refs/heads/${base}`,
-    ...others.map((r) => `refs/remotes/${r}/${base}`),
-  ];
-  for (const ref of candidates) {
-    const sha = git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-    if (sha) return { ref, sha };
-  }
-  return undefined;
+function resolveCommit(ref, cwd) {
+  const direct = git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd });
+  if (direct.ok) return direct.out;
+  if (ref.includes("/")) return undefined;
+  const remote = git(["rev-parse", "--verify", "--quiet", `origin/${ref}^{commit}`], { cwd });
+  return remote.ok ? remote.out : undefined;
 }
 
-/**
- * Every changed path relative to `base`, deleted ones included, as project
- * paths in `files` and repository paths outside the project in `outside`; or
- * `{ widened: reason }` when the change cannot be established. On the base
- * branch itself, or detached at its tip, the change is what landed with the
- * tip commit; a branch that merely starts at the tip compares against it like
- * any other. `git` runs a
- * git command in the project directory and returns stdout or undefined.
- */
-export function changedFiles(base, git) {
-  const head = git(["rev-parse", "--verify", "--quiet", "HEAD"]);
-  if (!head) return { widened: "there is no commit to compare against" };
-  const resolved = resolveBase(base, git);
-  if (!resolved) return { widened: `the base branch ${base} cannot be resolved` };
-  let compare;
-  const branch = git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
-  if (resolved.sha === head && (branch === undefined || branch === base)) {
-    compare = git(["rev-parse", "--verify", "--quiet", "HEAD^1"]);
-    if (!compare) return { widened: `HEAD is the tip of ${base} and has no earlier commit` };
-  } else {
-    compare = git(["merge-base", "HEAD", resolved.sha]);
-    if (!compare) return { widened: `HEAD shares no history with ${resolved.ref}` };
+// The commit the change is measured against, or the reason it cannot be
+// established.
+export function comparisonPoint(base, cwd = process.cwd()) {
+  const head = git(["rev-parse", "--verify", "--quiet", "HEAD"], { cwd });
+  if (!head.ok) return { reason: "the repository has no commit to compare against" };
+  const tip = resolveCommit(base, cwd);
+  if (tip === undefined) return { reason: `the base "${base}" does not resolve` };
+  const branch = git(["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd });
+  const baseName = base.replace(/^origin\//, "");
+  const onBase = branch.ok ? branch.out === baseName : head.out === tip;
+  if (onBase && head.out === tip) {
+    // On the base branch itself, or detached at its tip: measure what landed
+    // with the tip commit, against its first parent.
+    const parent = git(["rev-parse", "--verify", "--quiet", "HEAD^1"], { cwd });
+    if (!parent.ok) return { reason: "the base tip has no earlier commit to compare against" };
+    return { commit: parent.out, how: `the tip commit of "${base}" against its first parent` };
   }
-  // Paths come from the repository root, so a change outside this project is
-  // seen too: the caller decides what it means rather than never knowing.
-  const prefix = git(["rev-parse", "--show-prefix"]);
-  const top = git(["rev-parse", "--show-toplevel"]);
-  const tracked = git(["diff", "--name-only", "--no-renames", compare, "--", top ?? "."]);
-  const untracked =
-    top === undefined ? undefined : git(["-C", top, "ls-files", "--others", "--exclude-standard"]);
-  if (prefix === undefined || tracked === undefined || untracked === undefined)
-    return { widened: "the changed files cannot be listed" };
-  const all = [...new Set([...tracked.split("\n"), ...untracked.split("\n")])].filter(Boolean);
-  const files = all
-    .filter((path) => path.startsWith(prefix))
-    .map((path) => path.slice(prefix.length))
-    .sort();
-  const outside = all.filter((path) => !path.startsWith(prefix)).sort();
-  return { files, outside, base: resolved.ref, compare };
+  const mergeBase = git(["merge-base", tip, "HEAD"], { cwd });
+  if (!mergeBase.ok) return { reason: `HEAD shares no history with "${base}"` };
+  return { commit: mergeBase.out, how: `the merge base with "${base}"` };
+}
+
+function split(out) {
+  return out.split("\0").filter(Boolean);
+}
+
+export function changedPaths(env = process.env, cwd = process.cwd()) {
+  const base = configuredBase(env, cwd);
+  const point = comparisonPoint(base, cwd);
+  if (point.commit === undefined)
+    return { base, established: false, reason: point.reason, files: [] };
+  const root = repositoryRoot(cwd);
+  const prefix = projectPrefix(cwd);
+  const diff = git(["diff", "--name-only", "--no-renames", "-z", point.commit], { cwd: root });
+  const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"], { cwd: root });
+  if (!diff.ok || !untracked.ok) {
+    return { base, established: false, reason: "the changed files could not be listed", files: [] };
+  }
+  const repoPaths = [...new Set([...split(diff.out), ...split(untracked.out)])].sort();
+  const files = repoPaths.map((repoPath) => {
+    const inside = repoPath.startsWith(prefix);
+    return {
+      repoPath,
+      path: inside ? repoPath.slice(prefix.length) : undefined,
+      outside: !inside,
+      deleted: !existsSync(path.join(root, repoPath)),
+    };
+  });
+  return { base, established: true, comparison: point.commit, how: point.how, files };
 }

@@ -1,134 +1,149 @@
-// Mutation Gate. Mutates the files mutation-scope.mjs selects with the pinned
-// Stryker, then applies the overall and core thresholds in harness/mutation.json
-// to Stryker's JSON report. It records the requested and analyzed files in
-// reports/mutation/scope.json, so a Gate Proof can disclose both.
-//   node scripts/check-mutation.mjs           validation by change
-//   node scripts/check-mutation.mjs --whole   the whole codebase (integral)
+// Mutation Gate. Selects the files to mutate, runs Stryker on exactly those,
+// and applies harness/mutation.json's thresholds to its JSON report: overall,
+// and to the modules of the contexts harness/contexts.json classifies as core.
+//
+//   node scripts/check-mutation.mjs           validation by change: the files
+//                                             changed relative to the base
+//   node scripts/check-mutation.mjs --whole   the whole codebase (periodic)
+//
+// MUTATION_SCOPE (comma-separated paths) declares a Gate Proof's input: for
+// that execution only it replaces the changed set. Exit 0 passes, 1 is a
+// score below its threshold, 2 means the analysis did not complete.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { git, listFiles } from "./lib.mjs";
-import { baseBranch } from "./changes.mjs";
-import { InvalidScope, changedSet, declaredScope, isEligible } from "./mutation-scope.mjs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { changedPaths } from "./changes.mjs";
+import { projectFiles, readJson } from "./lib.mjs";
 
 const REPORT = "reports/mutation/mutation.json";
-const SCOPE_RECORD = "reports/mutation/scope.json";
-const policy = JSON.parse(readFileSync("harness/mutation.json", "utf8"));
-const { contexts } = createRequire(import.meta.url)("../.dependency-cruiser.contexts.cjs");
-const coreDirs = Object.entries(contexts)
-  .filter(([, context]) => context.core)
-  .map(([name]) => `src/${name}/`);
+const SCOPE = "reports/mutation/scope.json";
 
-const COUNTED = new Set(["Killed", "Timeout", "Survived", "NoCoverage"]);
 const DETECTED = new Set(["Killed", "Timeout"]);
+const UNDETECTED = new Set(["Survived", "NoCoverage"]);
 
-function wholeCodebase() {
-  return listFiles(["src"], /\.ts$/).filter((file) => isEligible(file, policy));
+export function declaredScope(value, { eligible, exists }) {
+  const files = value
+    .split(",")
+    .map((f) => f.trim())
+    .filter(Boolean);
+  if (files.length === 0) return { error: "MUTATION_SCOPE is set but declares no file" };
+  for (const file of files) {
+    if (!exists(file)) return { error: `MUTATION_SCOPE names a missing file: ${file}` };
+    if (!eligible.test(file)) return { error: `MUTATION_SCOPE names an ineligible file: ${file}` };
+  }
+  return { files: [...new Set(files)].sort() };
 }
 
-function selectScope() {
-  const declared = declaredScope(process.env.MUTATION_SCOPE, policy);
-  // A declared scope belongs to one Gate Proof execution; it never narrows
-  // integral validation.
-  if (declared && process.argv.includes("--whole"))
-    throw new InvalidScope("a declared mutation scope cannot narrow the whole-codebase run");
-  if (declared) return { source: "declared", requested: declared, files: declared };
-  if (process.argv.includes("--whole"))
-    return { source: "whole", requested: null, files: wholeCodebase() };
-  const base = baseBranch(JSON.parse(readFileSync("harness/policy.json", "utf8")).base);
-  const changed = changedSet(base, policy, git);
-  if (changed.widened) {
-    console.log(
-      `Mutation: ${changed.widened}; the changed set cannot be established, so the whole codebase is mutated.`,
-    );
-    return { source: "widened", reason: changed.widened, requested: null, files: wholeCodebase() };
+export function scores(report, corePrefixes) {
+  const tally = { overall: [0, 0], core: [0, 0] };
+  for (const [file, { mutants }] of Object.entries(report.files)) {
+    const isCore = corePrefixes.some((prefix) => file.startsWith(prefix));
+    for (const { status } of mutants) {
+      const index = DETECTED.has(status) ? 0 : UNDETECTED.has(status) ? 1 : undefined;
+      if (index === undefined) continue;
+      tally.overall[index]++;
+      if (isCore) tally.core[index]++;
+    }
   }
+  const score = ([detected, undetected]) =>
+    detected + undetected === 0 ? undefined : (100 * detected) / (detected + undetected);
   return {
-    source: "changed",
-    base: changed.base,
-    compare: changed.compare,
-    requested: null,
-    files: changed.files,
+    overall: score(tally.overall),
+    core: score(tally.core),
+    mutants: tally.overall[0] + tally.overall[1],
   };
 }
 
-function score(mutants) {
-  const counted = mutants.filter((m) => COUNTED.has(m.status));
-  if (counted.length === 0) return undefined;
-  return (100 * counted.filter((m) => DETECTED.has(m.status)).length) / counted.length;
-}
-
-function record(scope, analyzed) {
-  mkdirSync("reports/mutation", { recursive: true });
-  writeFileSync(
-    SCOPE_RECORD,
-    `${JSON.stringify({ ...scope, files: undefined, analyzed }, null, 2)}\n`,
-  );
-}
-
-let scope;
-try {
-  scope = selectScope();
-} catch (error) {
-  if (!(error instanceof InvalidScope)) throw error;
-  record({ source: "declared", requested: process.env.MUTATION_SCOPE ?? null }, "unavailable");
-  console.error(
-    `✘ Mutation: ${error.message}; the proof's scope is invalid, so nothing was mutated.`,
-  );
-  process.exit(2);
-}
-
-if (scope.files.length === 0) {
-  record(scope, []);
-  console.log("✔ Mutation: no production file changed relative to the base; nothing to mutate.");
-  process.exit(0);
-}
-
-rmSync(REPORT, { force: true });
-console.log(`Mutation: mutating ${String(scope.files.length)} file(s) (${scope.source}).`);
-const run = spawnSync(
-  process.execPath,
-  ["node_modules/@stryker-mutator/core/bin/stryker.js", "run", "--mutate", scope.files.join(",")],
-  {
-    stdio: "inherit",
-  },
-);
-if (run.status !== 0 || !existsSync(REPORT)) {
-  record(scope, "unavailable");
-  console.error(
-    `✘ Mutation: Stryker exited with status ${String(run.status)} without a usable report.`,
-  );
-  process.exit(1);
-}
-
-const files = JSON.parse(readFileSync(REPORT, "utf8")).files;
-const analyzed = Object.keys(files).sort();
-record(scope, analyzed);
-const all = analyzed.flatMap((file) => files[file].mutants);
-const core = analyzed
-  .filter((file) => coreDirs.some((dir) => file.startsWith(dir)))
-  .flatMap((file) => files[file].mutants);
-const overall = score(all);
-const coreScore = score(core);
-const failures = [];
-if (scope.source === "declared" && overall === undefined)
-  failures.push("the declared scope produced no mutants, so it is ineligible");
-if (overall !== undefined && overall < policy.overall)
-  failures.push(`overall score ${overall.toFixed(2)}% is below ${String(policy.overall)}%`);
-if (coreScore !== undefined && coreScore < policy.core)
-  failures.push(`core score ${coreScore.toFixed(2)}% is below ${String(policy.core)}%`);
-for (const file of analyzed) {
-  for (const m of files[file].mutants.filter(
-    (m) => m.status === "Survived" || m.status === "NoCoverage",
-  )) {
-    console.log(
-      `  undetected ${m.status} ${file}:${String(m.location.start.line)} ${m.mutatorName}`,
-    );
+function selection(whole, { eligible, env }) {
+  const all = projectFiles().filter((f) => eligible.test(f));
+  if (whole) {
+    if (env.MUTATION_SCOPE !== undefined) {
+      return { error: "MUTATION_SCOPE cannot narrow the whole-codebase run; unset it" };
+    }
+    return { mode: "whole codebase", files: all };
   }
+  if (env.MUTATION_SCOPE !== undefined) {
+    const declared = declaredScope(env.MUTATION_SCOPE, { eligible, exists: existsSync });
+    if (declared.error !== undefined) return declared;
+    console.log(
+      `Mutation: MUTATION_SCOPE is in effect and replaces the changed set: ${declared.files.join(", ")}`,
+    );
+    return { mode: "declared", declared: declared.files, files: declared.files };
+  }
+  const change = changedPaths(env);
+  if (!change.established) {
+    console.log(
+      `Mutation: the changed set cannot be established (${change.reason}); mutating the whole codebase.`,
+    );
+    return { mode: "whole codebase (changed set not established)", files: all };
+  }
+  const files = change.files
+    .filter((f) => !f.outside && !f.deleted && eligible.test(f.path))
+    .map((f) => f.path);
+  return { mode: `changed relative to ${change.base}`, files };
 }
-const summary = `overall ${overall?.toFixed(2) ?? "n/a"}%, core ${coreScore?.toFixed(2) ?? "n/a"}% over ${analyzed.join(", ")}`;
-if (failures.length > 0) {
-  console.error(`✘ Mutation: ${failures.join("; ")} (${summary})`);
-  process.exit(1);
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const thresholds = readJson("harness/mutation.json");
+  const { contexts } = readJson("harness/contexts.json");
+  const corePrefixes = Object.entries(contexts)
+    .filter(([, c]) => c.kind === "core")
+    .map(([name]) => `src/${name}/`);
+  const eligible = new RegExp(thresholds.eligible);
+  const chosen = selection(process.argv.includes("--whole"), { eligible, env: process.env });
+  mkdirSync("reports/mutation", { recursive: true });
+  rmSync(REPORT, { force: true });
+  if (chosen.error !== undefined) {
+    console.error(`Mutation: ${chosen.error}`);
+    writeFileSync(SCOPE, JSON.stringify({ error: chosen.error }, null, 2));
+    process.exit(2);
+  }
+  const record = {
+    mode: chosen.mode,
+    declared: chosen.declared,
+    requested: chosen.files,
+    analyzed: [],
+  };
+  if (chosen.files.length === 0) {
+    writeFileSync(SCOPE, JSON.stringify(record, null, 2));
+    console.log("Mutation: no changed production source, nothing to mutate.");
+    process.exit(0);
+  }
+  console.log(`Mutation: mutating ${chosen.files.length} file(s), ${chosen.mode}.`);
+  const result = spawnSync(
+    "node_modules/.bin/stryker",
+    ["run", "--mutate", chosen.files.join(",")],
+    {
+      stdio: "inherit",
+    },
+  );
+  const report = (() => {
+    try {
+      return readJson(REPORT);
+    } catch {
+      return undefined;
+    }
+  })();
+  if (result.status !== 0 || report === undefined) {
+    writeFileSync(SCOPE, JSON.stringify({ ...record, analyzed: "unavailable" }, null, 2));
+    console.error("Mutation: Stryker did not complete; no score was measured.");
+    process.exit(2);
+  }
+  record.analyzed = Object.keys(report.files).sort();
+  writeFileSync(SCOPE, JSON.stringify(record, null, 2));
+  if (chosen.declared !== undefined && record.analyzed.join() !== chosen.declared.join()) {
+    console.error(`Mutation: analyzed ${record.analyzed.join(", ")}, not the declared scope.`);
+    process.exit(2);
+  }
+  const { overall, core, mutants } = scores(report, corePrefixes);
+  const show = (s) => (s === undefined ? "n/a" : `${s.toFixed(2)}%`);
+  console.log(
+    `Mutation: ${mutants} mutants; overall ${show(overall)} (minimum ${thresholds.overall}%), core ${show(core)} (minimum ${thresholds.core}%).`,
+  );
+  const failures = [];
+  if (overall !== undefined && overall < thresholds.overall)
+    failures.push(`overall score ${show(overall)} is below ${thresholds.overall}%`);
+  if (core !== undefined && core < thresholds.core)
+    failures.push(`core score ${show(core)} is below ${thresholds.core}%`);
+  for (const failure of failures) console.error(`Mutation: ${failure}`);
+  process.exit(failures.length > 0 ? 1 : 0);
 }
-console.log(`✔ Mutation: ${summary}`);

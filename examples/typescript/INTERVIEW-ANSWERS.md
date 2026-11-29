@@ -2,7 +2,7 @@
 
 The fixed answers this example was generated from. They are recorded here so the same tree can be regenerated, and so the decisions can be reviewed without replaying the conversation.
 
-The questions follow [the skill's interview](../../skills/bootstrap-harness/INTERVIEW.md), in the order it asks them. Answers marked **confirmed** were accepted as-is by the user. The [acceptance run](SKILL-FEEDBACK.md#the-acceptance-run) that regenerated this tree took them from its starting commit; that record lists its two departures.
+The questions follow [the skill's interview](../../skills/bootstrap-harness/INTERVIEW.md), in the order it asks them. Answers marked **confirmed** were accepted as-is by the user. The 2026-11-29 [acceptance run](SKILL-FEEDBACK.md#the-acceptance-run) reused them, as the maintainer authorized, from this file as it stood at the pinned commit `c31eeea`. Where the current text asks something they do not cover, or where an answer no longer fits it, the run did not invent an answer: it took the most conservative option consistent with the recorded ones and marked it **agent-proposed, needs maintainer confirmation**. Facts the run looked up or measured, which the interview leaves to the agent, are marked **agent-verified**.
 
 ## Domain
 
@@ -84,16 +84,30 @@ The executable wording is in [features/library_lending.feature](features/library
 
 **Confirmed.** Cucumber is the Gherkin executor; tsx only loads the TypeScript steps, so the scenarios run directly rather than through Vitest. No tool needs a network service except npm audit's advisory database; that Gate is full-tier, so the fast Entry Point stays offline.
 
+**Agent-verified** against the current text, which now asks for these checks:
+
+- Stryker 10.0.0's Vitest runner supports the pinned Vitest 4.1.12: its peer range is `vitest >=2.0.0`, and the whole-codebase run below completed on it.
+- Stryker has no per-context threshold, so `scripts/check-mutation.mjs` reads its JSON report and applies the overall and core limits itself.
+- The Lint config also loads `@eslint/js` 10.0.1 and `globals` 17.14.0, pinned like every other dependency; they configure the Lint row's tools and are not tools of their own.
+
 **Q5 - Version pinning**: npm dependencies are exact in `package.json` and locked in `package-lock.json`; gitleaks and Node are pinned in `mise.toml`. **Confirmed.**
+
+**Agent-verified**: CI uses the npm bundled with Node 22.23.2, 10.9.8. The lockfile was generated with the local npm 12.0.2 and verified with `npm ci` under npm 10.9.8, which installed it cleanly.
 
 **Q6 - Entry Point mechanism**: `make`, with `make check-fast` and `make check` as the two Entry Points. The full Entry Point has the two modes: validation by change, which `make check` runs by default, and integral validation, which `make check MODE=integral` runs. The check list, each check's impact, scope and cost, the validation budget and the periodic cadence live in `harness/policy.json`; no Guide lists the checks or their commands. **Confirmed.**
 
-**Q7 - CI provider**: GitHub Actions. Its check workflow calls the full Entry Point for the repository and for this example; the scheduled integral workflow calls integral validation, whose periodic checks include the whole-codebase mutation run. The checkout must give each Gate what it measures: the history the Secrets Gate scans, and a base branch the Mutation Gate's changed-set comparison can resolve, so the example job in the check workflow fetches full history. **Confirmed.**
+**Q7 - CI provider**: GitHub Actions. Its check workflow calls the full Entry Point for the repository and for this example; the scheduled integral workflow calls integral validation, whose periodic checks include the whole-codebase mutation run. The checkout must give each Gate what it measures: the history the Secrets Gate scans, and a base branch the Mutation Gate's changed-set comparison can resolve, so the example job in the check workflow fetches full history. **Confirmed.** GitHub Actions is a hosted provider, so the supervised-local-run ADR the current Contract allows does not apply.
+
+**Pre-commit hook - agent-proposed, needs maintainer confirmation.** Phase 5 asks for a pre-commit hook that calls the fast Entry Point; no recorded answer says how it is installed. This project is a subdirectory of the skills repository, and a hook installed for it would run on every commit to that repository. The run versioned the hook at `.githooks/pre-commit`, calling `make check-fast`, and did not install it (installing sets `core.hooksPath` for the whole repository, which is the maintainer's decision).
 
 **Q8 - Threshold departures**: none. Mutation 80% overall and 90% in core, complexity 10, zero cycles, duplication 3%, vulnerabilities high and critical only - all at the defaults. **Confirmed.**
 
 **Q9 - Validation budget and periodic execution**: 2400 seconds for validating one change, recorded in `harness/policy.json`; there is no universal CI target. The whole-codebase mutation is the periodic check, because no reliable reduced scope exists for the code a change did not touch; it runs under integral validation on the scheduled weekly job and on demand. Validation by change reports it instead of running it. Between executions its protection is the reduced-scope mutation validation by change does run, and the residual risk is the unmutated code outside the change's affected scope; the scheduled run limits how long that gap stays open. Both statements, and the cadence, are recorded beside the check in `harness/policy.json`. Adopting the modes elsewhere measures the budget against that project's own cost. **Confirmed.**
 
+**Agent-verified, the measured cost.** The current Mutation Contract asks for the whole-codebase cost to be measured before the cadence is approved: the mutant count and the test time per mutant, which depends on whether the runner can limit each mutant to the tests that cover it. Stryker's Vitest runner can (`coverageAnalysis: "perTest"`). On this tree the whole codebase has 311 mutants; with per-test coverage each ran 1.39 tests on average, and the whole run took 56 seconds to 3 minutes 41 seconds, the longer runs being spent on mutants that time out. Validation by change mutated all 11 production files of this branch in 135 seconds. The budget's widest required validation is estimated at 417 seconds from the policy's per-check costs.
+
+**Agent-proposed, needs maintainer confirmation: the cadence against that cost.** The weekly cadence was approved before the cost was measured, as the text then allowed. The run kept it: the measured cost fits a weekly run, and a different cadence would change a confirmed answer. The maintainer should confirm weekly in light of the measurement.
+
 ## Gate Proofs
 
-Every Gate - all fourteen Contracts - was proven after wiring, one at a time, by introducing the violation named in the Gate Contract. Results are recorded in [GATE-PROOFS.md](GATE-PROOFS.md).
+Every Gate - all fourteen Contracts - is proved after wiring, one at a time, by introducing the violation the Gate Contract names. The proofs are defined in [scripts/gate-proofs.mjs](scripts/gate-proofs.mjs) and their outcomes are recorded in [GATE-PROOFS.md](GATE-PROOFS.md).

@@ -2,23 +2,26 @@
 
 ## Intent
 
-Three levels, each with its own obligation:
+Three levels, each with its own job:
 
-- **Unit** tests pin down a context's domain model through its public functions. They perform no I/O and replace nothing this project owns. They live beside the module they test, as `src/**/*.test.ts`.
-- **Integration** tests prove a context works with its real infrastructure: each adapter and application service runs against a real Postgres in an ephemeral container, and the delivery routes run against the real contexts. Test doubles stand in only for third-party systems, at the context's boundary. They live beside the module they test, as `src/**/*.integration.test.ts`.
-- **E2E** scenarios prove the service works as it ships. They are Gherkin feature files in English, the language the business reviewer reads, written in the glossary's terms. Each scenario drives the built service, started as its own process against a real Postgres, over HTTP, and waits for the line the service prints when it listens instead of sleeping. Together the scenarios reach every context.
+- **Unit** tests pin down each context's domain model through its public functions. They perform no I/O and replace nothing this project owns.
+- **Integration** tests prove each context works with its real infrastructure: the services and adapters against a real Postgres in an ephemeral container, and the delivery handlers against those services. A test double stands in only for a third-party system, at the context's boundary.
+- **E2E** scenarios prove the deliverable works as shipped. They are Gherkin feature files in English, the language the business reviewer reads, using the glossary's terms. Each drives the built service, started as its own process, over HTTP once it reports it is ready; together they reach every context.
+
+Mutation testing runs the unit and integration levels against mutated source, so it shows whether the tests would notice a wrong change, which coverage alone cannot.
 
 ## Judgment
 
-- Test a new rule of the domain at the unit level, a new query or mapping at the integration level, and a new route at the integration level too. Add an e2e scenario only for a business journey a reviewer would recognize, when it adds evidence about the shipped artifact and the connections between components; a protocol detail such as a status code stays at the integration level.
-- Keep scenarios about the business goal, its conditions, and the observable outcome. Requests, status codes, payloads, and ids belong in the step definitions.
-- A business reviewer approves a new or changed scenario before its step definitions are written. A green e2e run proves the service behaves as the scenarios say, not that they say the right thing.
-- Before changing behavior that already exists and that no test pins down, write a regression test that records what it does today. That test records observed behavior; it is not an audit of whether the behavior is right.
-- A test double for something this project owns hides the integration it should prove. Use the real context or adapter instead.
+- Test a domain rule at the unit level, an adapter or a handler at the integration level, and a business journey at the e2e level. When a behavior can be tested lower, test it lower.
+- A candidate scenario earns a place in the e2e portfolio only when it is a full business journey that adds evidence about the built artifact, the connections between its parts, or its public edge. A protocol detail, such as a status code for a malformed body, stays an integration case.
+- A scenario states a business goal, the conditions before it, and the observable outcome, in the glossary's terms. Requests, status codes and payloads belong in the step definitions, never in the feature files.
+- The business reviewer approves a new or changed scenario's meaning before its step definitions are written.
+- Before changing a behavior that exists, pin it down with a test that records what it does today, surprising parts included; that test records the behavior, it does not judge whether it is right.
+- Use a test double only for a third-party system at the boundary, never for a module of this project.
 
 ## Pointers
 
-- Test runner config, for unit and integration: [vitest.config.ts](../../vitest.config.ts); the Postgres container: [test/support/postgres.ts](../../test/support/postgres.ts).
-- Scenarios: [features/library_lending.feature](../../features/library_lending.feature); step definitions: [features/step_definitions/](../../features/step_definitions/); how the service is started: [features/support/service.ts](../../features/support/service.ts).
-- Gherkin executor config: [cucumber.mjs](../../cucumber.mjs), and the wrapper that refuses a run without scenarios: [scripts/run-e2e.mjs](../../scripts/run-e2e.mjs).
-- Mutation config: [stryker.config.mjs](../../stryker.config.mjs) and its thresholds: [harness/mutation.json](../../harness/mutation.json).
+- Unit tests: [test/unit/](../../test/unit/), run by [vitest.unit.config.ts](../../vitest.unit.config.ts).
+- Integration tests: [test/integration/](../../test/integration/), run by [vitest.integration.config.ts](../../vitest.integration.config.ts) with the Postgres container started in [test/integration/postgres.global.ts](../../test/integration/postgres.global.ts).
+- E2E scenarios: [features/](../../features/), with their step definitions in [features/step_definitions/](../../features/step_definitions/) and the running service in [features/support/service.ts](../../features/support/service.ts); the executor's config is [cucumber.mjs](../../cucumber.mjs), and [scripts/run-e2e.mjs](../../scripts/run-e2e.mjs) refuses a run that passes vacuously.
+- Mutation: [stryker.config.mjs](../../stryker.config.mjs), [vitest.mutation.config.ts](../../vitest.mutation.config.ts) and the thresholds in [harness/mutation.json](../../harness/mutation.json).

@@ -1,0 +1,8 @@
+{
+  "$comment": "The context map: every bounded context under src/, its subdomain kind, and the contexts it may import through their public interface (src/<context>/index.ts). The declared dependencies must stay acyclic. Delivery roots are not contexts; they may import every context's public interface.",
+  "contexts": {
+    "catalog": { "kind": "supporting", "dependsOn": [] },
+    "lending": { "kind": "core", "dependsOn": ["catalog"] }
+  },
+  "deliveryRoots": ["src/http/", "src/main.ts"]
+}

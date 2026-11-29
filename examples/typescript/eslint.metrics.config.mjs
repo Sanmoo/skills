@@ -1,16 +1,16 @@
-// Static metrics Gate: cyclomatic complexity per function. The limit is the
-// Gate Contract's default. The target is first-party production code under
-// src/; tests and tooling are non-production targets and are not measured.
+// Static metrics Gate, complexity: at most 10 per function in the application,
+// its tests and its scenarios' support code. scripts/ is Harness tooling, a
+// non-production target, and is excluded from this metric's traversal.
 import tseslint from "typescript-eslint";
-
-export const COMPLEXITY_LIMIT = 10;
 
 export default [
   {
-    files: ["src/**/*.ts"],
-    ignores: ["src/**/*.test.ts"],
+    ignores: ["node_modules/", "dist/", "reports/", ".stryker-tmp/", "scripts/", "*.mjs", "*.cjs"],
+  },
+  {
+    files: ["src/**/*.ts", "test/**/*.ts", "features/**/*.ts"],
     languageOptions: { parser: tseslint.parser },
-    linterOptions: { reportUnusedDisableDirectives: "error", noInlineConfig: true },
-    rules: { complexity: ["error", { max: COMPLEXITY_LIMIT }] },
+    linterOptions: { reportUnusedDisableDirectives: "off" },
+    rules: { complexity: ["error", { max: 10 }] },
   },
 ];

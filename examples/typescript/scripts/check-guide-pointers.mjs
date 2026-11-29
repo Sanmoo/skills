@@ -1,97 +1,78 @@
-// Guide pointers Gate: every relative link and file path in the Guides
-// resolves, and every command a Guide names is an Entry Point or a mode of the
-// full Entry Point. A command is a tool name followed by an argument; a bare
-// path that starts with a tool name, such as `make.md`, is a path.
-import { existsSync, globSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { listFiles, report } from "./lib.mjs";
+// Guide pointers Gate: every relative link and file path a Guide names
+// resolves, and every command it names is an Entry Point or a mode of the full
+// one. harness/guide-pointers.json lists the guides, the project's tools and
+// the Entry Points. Exit 1 on a finding, 2 when there is no Guide to check.
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { matchesAny, projectFiles, readJson } from "./lib.mjs";
 
-export const ENTRY_POINTS = [
-  "make check",
-  "make check-fast",
-  "make check MODE=change",
-  "make check MODE=integral",
-];
-const TOOLS = new Set([
-  "make",
-  "npm",
-  "npx",
-  "node",
-  "git",
-  "docker",
-  "mise",
-  "tsx",
-  "tsc",
-  "vitest",
-  "eslint",
-  "prettier",
-  "stryker",
-  "cucumber-js",
-  "depcruise",
-  "jscpd",
-  "gitleaks",
-]);
-const PATH_LIKE = /^[\w.@*-]+(\/[\w.@*-]*)*$/;
-const FILE_EXTENSION = /\.(md|ts|mts|mjs|cjs|js|json|toml|ya?ml|feature|txt)$/;
-
-export function guideFiles() {
-  return ["AGENTS.md", "GLOSSARY.md", ...listFiles(["docs/guides", "docs/adr"], /\.md$/)];
-}
-
-function* proseLines(text) {
+function* spans(text) {
   let fenced = false;
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    if (/^\s*(```|~~~)/.test(lines[i])) {
+    const line = lines[i];
+    if (/^\s*(```|~~~)/.test(line)) {
       fenced = !fenced;
       continue;
     }
-    if (!fenced) yield [i + 1, lines[i]];
+    if (fenced) {
+      yield { n: i + 1, kind: "code", text: line.trim() };
+      continue;
+    }
+    for (const [, target] of line.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+      yield { n: i + 1, kind: "link", text: target };
+    }
+    for (const [, code] of line.matchAll(/`([^`]+)`/g))
+      yield { n: i + 1, kind: "code", text: code.trim() };
   }
 }
 
-function resolves(file, target) {
-  const candidates = [join(dirname(file), target), target];
-  if (target.includes("*")) return candidates.some((pattern) => globSync(pattern).length > 0);
-  return candidates.some((path) => existsSync(path));
+export function commandFinding(code, { tools, entryPoints }) {
+  const [first, ...rest] = code.split(/\s+/);
+  if (!tools.includes(first) || rest.length === 0) return undefined;
+  const command = code.replace(/\s+/g, " ");
+  return entryPoints.includes(command)
+    ? undefined
+    : `names "${command}", which is not an Entry Point`;
 }
 
-function checkLink(file, n, target) {
-  if (/^([a-z][a-z0-9+.-]*:|#)/i.test(target)) return [];
-  const path = decodeURIComponent(target.split("#")[0]);
-  return existsSync(join(dirname(file), path))
-    ? []
-    : [`${file}:${String(n)} link → ${target} does not resolve`];
+export function pathFinding(code, guide, exists) {
+  if (/[\s<>*{}$]|:\/\//.test(code)) return undefined;
+  const target = code.replace(/[#:].*$/, "");
+  const first = target.split("/")[0];
+  const pathLike =
+    target.startsWith("./") || target.startsWith("../") || (target.includes("/") && exists(first));
+  if (!pathLike) return undefined;
+  const candidates = [target, path.join(path.dirname(guide), target)];
+  return candidates.some(exists) ? undefined : `names the path ${code}, which does not exist`;
 }
 
-function checkCode(file, n, span) {
-  const words = span.trim().split(/\s+/);
-  if (TOOLS.has(words[0]) && words.length > 1) {
-    return ENTRY_POINTS.includes(words.join(" "))
-      ? []
-      : [
-          `${file}:${String(n)} command \`${span}\` is not an Entry Point (${ENTRY_POINTS.join(", ")})`,
-        ];
-  }
-  const isPath =
-    words.length === 1 && PATH_LIKE.test(span) && (span.includes("/") || FILE_EXTENSION.test(span));
-  if (!isPath || resolves(file, span)) return [];
-  return [`${file}:${String(n)} path \`${span}\` does not resolve`];
-}
-
-export function checkGuide(file, text) {
-  const failures = [];
-  for (const [n, line] of proseLines(text)) {
-    for (const [, target] of line.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g))
-      failures.push(...checkLink(file, n, target));
-    for (const [, span] of line.matchAll(/`([^`]+)`/g)) failures.push(...checkCode(file, n, span));
-  }
-  return failures;
+export function linkFinding(target, guide, exists) {
+  if (/^([a-z][a-z0-9+.-]*:|#)/i.test(target)) return undefined;
+  const file = decodeURIComponent(target.split("#")[0]);
+  return exists(path.join(path.dirname(guide), file))
+    ? undefined
+    : `links to ${target}, which does not exist`;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const failures = guideFiles().flatMap((file) =>
-    existsSync(file) ? checkGuide(file, readFileSync(file, "utf8")) : [`${file} is missing`],
-  );
-  report("Guide pointers", failures);
+  const config = readJson("harness/guide-pointers.json");
+  const guides = projectFiles().filter((f) => matchesAny(f, config.guides));
+  if (guides.length === 0) {
+    console.error("Guide pointers: no Guide found, so the Gate would pass vacuously");
+    process.exit(2);
+  }
+  const findings = [];
+  for (const guide of guides) {
+    for (const { n, kind, text } of spans(readFileSync(guide, "utf8"))) {
+      const finding =
+        kind === "link"
+          ? linkFinding(text, guide, existsSync)
+          : (commandFinding(text, config) ?? pathFinding(text, guide, existsSync));
+      if (finding !== undefined) findings.push(`${guide}:${n} ${finding}`);
+    }
+  }
+  for (const finding of findings) console.error(finding);
+  console.log(`Guide pointers: ${guides.length} guide(s), ${findings.length} finding(s).`);
+  process.exit(findings.length > 0 ? 1 : 0);
 }
