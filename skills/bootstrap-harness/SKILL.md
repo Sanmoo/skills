@@ -44,7 +44,7 @@ Shape the code as a modular monolith with one module per bounded context, named 
 
 In each context, build one trivial operation that a request through the outermost edge reaches. Give each context the infrastructure adapter it needs, and keep its domain model free of infrastructure and framework imports. Expose each context to others only through a public interface.
 
-Write the first tests at every level defined in [GATE-CONTRACTS.md](GATE-CONTRACTS.md): unit tests for each context's domain model, integration tests for each adapter against real infrastructure, and e2e scenarios that reach every context through the outermost edge.
+Write the first tests at every level defined in [GATE-CONTRACTS.md](GATE-CONTRACTS.md): unit tests for each context's domain model, integration tests for each adapter against real infrastructure, the delivery root's adapters included, and e2e scenarios that reach every context through the outermost edge.
 
 The e2e level starts from the scenarios the domain interview approved. Write them as Gherkin feature files in the confirmed scenario language, then the step definitions that drive the built artifact. The scenarios carry the business goal, the conditions, and the observable outcome; the step definitions carry the delivery mechanics. Keep the e2e portfolio to the few full journeys the Contract asks for.
 
@@ -56,11 +56,13 @@ Implement every Gate in [GATE-CONTRACTS.md](GATE-CONTRACTS.md) with the tools co
 
 Put the [selection policy](GATE-CONTRACTS.md#execution-modes) in versioned code: every check with its tier, the changes that make it apply, the scope it verifies, its cadence, and its estimated cost, plus the validation budget agreed in the interview. Selection must include the files that depend on a change, and must widen on a shared configuration or dependency change and on any impact it cannot establish; required validation wider than the budget exits non-zero and inconclusive without starting an expensive check. Report executed checks and their scopes, non-applicable checks, periodic checks with their last integral result, failures and inconclusive outcomes distinctly.
 
+Measure the whole-codebase mutation cost on the Walking Skeleton, as the Mutation Contract states, and have the user confirm or revise the provisional cadence the stack interview approved before relying on it.
+
 Rehearse the modes on a disposable copy of the project with a controlled budget fixture, and keep the rehearsal executable and out of both Entry Points: a violation in an affected dependent is caught rather than listed, by a selection that did not widen, so a selector that always widens cannot pass the rehearsal; a shared configuration change widens the selection, a required validation beyond the budget is inconclusive and starts nothing, and integral validation runs a check validation by change only reported. Keep the rehearsal's transcript uncommitted; commit the script that reproduces it.
 
 When wiring the e2e Gate, verify that its executor fails rather than passes on a wrong assertion and on each case the Contract's E2E section names: no scenarios, an undefined or pending step, and an artifact that does not start. A configuration that behaves otherwise does not satisfy the Contract.
 
-**Done when** every Gate Contract has a Gate, both modes of the full Entry Point run, the modes have been rehearsed on a disposable copy, and the full Entry Point is green except for the Guide pointers Gate, which has no Guides to point from until phase 6 writes them.
+**Done when** every Gate Contract has a Gate, both modes of the full Entry Point run, the whole-codebase mutation cost has been measured and the user has confirmed the periodic cadence against it, the modes have been rehearsed on a disposable copy, and the full Entry Point is green except for the Guide pointers Gate, which has no Guides to point from until phase 6 writes them.
 
 ### 6. Write the Guides
 
