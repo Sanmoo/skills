@@ -9,6 +9,9 @@ This tree is the result of the greenfield acceptance run of `bootstrap-harness` 
 - **Who.** An agent conducted the run. The maintainer authorized reusing their recorded answers, [INTERVIEW-ANSWERS.md](INTERVIEW-ANSWERS.md) as it stood at the pinned commit, as their interview answers. Where the current text asks something those answers do not cover, or where an answer no longer fits it, the run took the most conservative option consistent with them and marked it **agent-proposed, needs maintainer confirmation** in that file. There are two:
   - the whole-codebase mutation's weekly cadence, kept, but now to be confirmed against the cost the run measured (stack Q9);
   - the pre-commit hook, versioned at `.githooks/pre-commit` but not installed, because installing it sets `core.hooksPath` for the whole skills repository (stack Q7).
+
+  The maintainer confirmed both after the run, on 2026-11-29: the weekly cadence stands, and the hook is installed.
+
 - **What the session did.** It deleted `examples/typescript/` and regenerated it from an empty directory, following the greenfield path of [SKILL.md](../../skills/bootstrap-harness/SKILL.md) from phase 1 (selecting the path) to the final report. It did not consult the old example's code while generating. It reused two parts of the old tree that are interview answers rather than code: the glossary (the answer to domain Q6) and the approved scenario wording (domain Q8). It also saw the old CI workflows, which live at the repository root. The old tree was read only afterwards, to diff against.
 - **Outcome.** The run reached the final report. All fourteen Gates are adopted, each with a Gate Proof red because of its own Gate, recorded in [GATE-PROOFS.md](GATE-PROOFS.md) at `f225d85`. The other evidence, run on the tree at `f0bb299`:
   - the [rehearsal](scripts/rehearse-validation.mjs) of both modes passed all five scenarios;
