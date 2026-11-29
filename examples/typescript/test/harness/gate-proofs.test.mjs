@@ -1,88 +1,99 @@
-// The proof runner's own rules: when a red Entry Point counts as a Gate Proof,
-// and that the proof list is complete. A runner that miscounts would record a
-// Gate as proved that never was.
+// The proof runner's attribution: a red Entry Point counts as a Gate Proof only
+// when it is red because of the Gate under proof.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
-import { GATE_FLOOR, PROOFS, attribute } from "../../scripts/gate-proofs.mjs";
+import { test } from "node:test";
+import { attribute, proofs } from "../../scripts/gate-proofs.mjs";
 
-const lint = { gate: "Lint" };
-const mutation = { gate: "Mutation", scope: ["src/lending/domain/loan.ts"] };
-const report = (gate, outcome = "failed") => ({
-  failed: { gate },
-  checks: [{ gate, outcome, scope: "whole" }],
+const fast = { gate: "Lint", tier: "fast" };
+const mutation = { gate: "Mutation", tier: "full", declared: ["src/lending/domain/loan.ts"] };
+const report = (mode, ...checks) => ({
+  mode,
+  outcome: checks.some((c) => c.status !== "passed") ? "failed" : "green",
+  checks,
 });
 
-describe("Gate Proof attribution", () => {
-  it("counts a red Entry Point whose failing check is the Gate under proof", () => {
-    assert.equal(attribute(lint, 2, report("Lint")).outcome, "red because of the Gate");
-  });
-
-  it("does not count a green run, another Gate's failure, or a missing report", () => {
-    assert.equal(attribute(lint, 0, report("Lint")).outcome, "not proved");
-    assert.equal(attribute(lint, 2, report("Format")).outcome, "not proved");
-    assert.equal(attribute(lint, 2, undefined).outcome, "not proved");
-  });
-
-  it("does not count a Gate named as failed that never ran", () => {
-    assert.equal(
-      attribute(lint, 2, { failed: { gate: "Lint" }, checks: [] }).outcome,
-      "not proved",
-    );
-  });
-
-  it("counts a scoped proof only when exactly the declared files were analyzed", () => {
-    const red = report("Mutation");
-    assert.equal(
-      attribute(mutation, 2, red, { analyzed: ["src/lending/domain/loan.ts"] }).outcome,
-      "red because of the Gate",
-    );
-    assert.equal(
-      attribute(mutation, 2, red, { analyzed: ["src/lending/domain/loan.ts", "src/main.ts"] })
-        .outcome,
-      "not proved",
-    );
-    assert.equal(attribute(mutation, 2, red, { analyzed: [] }).outcome, "not proved");
-  });
-
-  it("does not count a scoped proof whose analysis never completed or left no record", () => {
-    const red = report("Mutation");
-    assert.equal(attribute(mutation, 2, red, { analyzed: "unavailable" }).outcome, "not proved");
-    assert.deepEqual(attribute(mutation, 2, red, undefined).analyzed, "unavailable");
-  });
-
-  it("keeps both scopes in the evidence", () => {
-    const result = attribute(mutation, 2, report("Mutation"), {
-      analyzed: ["src/lending/domain/loan.ts"],
-    });
-    assert.deepEqual(result.declared, ["src/lending/domain/loan.ts"]);
-    assert.deepEqual(result.analyzed, ["src/lending/domain/loan.ts"]);
-  });
+test("counts a run red because of the Gate under proof", () => {
+  const r = report(
+    "fast",
+    { gate: "Format", status: "passed" },
+    { gate: "Lint", status: "failed" },
+  );
+  assert.deepEqual(attribute(fast, r), { proved: true, failingGate: "Lint" });
 });
 
-describe("the proof list", () => {
-  it("proves every Gate in the Gate Floor exactly once", () => {
-    assert.deepEqual([...PROOFS.map((p) => p.gate)].sort(), [...GATE_FLOOR].sort());
-  });
-
-  it("declares a scope only for the changed-set Gate", () => {
-    assert.deepEqual(
-      PROOFS.filter((p) => p.scope).map((p) => p.gate),
-      ["Mutation"],
-    );
-  });
+test("refuses another Gate's red, several reds, a green run or no report", () => {
+  assert.equal(attribute(fast, report("fast", { gate: "Format", status: "failed" })).proved, false);
+  const two = report(
+    "fast",
+    { gate: "Lint", status: "failed" },
+    { gate: "Types", status: "failed" },
+  );
+  assert.match(attribute(fast, two).reason, /several/);
+  assert.match(attribute(fast, report("fast", { gate: "Lint", status: "passed" })).reason, /green/);
+  assert.match(attribute(fast, undefined).reason, /no report/);
 });
 
-describe("the periodic cadence", () => {
-  it("is the schedule the integral workflow runs", () => {
-    const policy = JSON.parse(readFileSync("harness/policy.json", "utf8"));
-    const workflow = readFileSync("../../.github/workflows/integral.yml", "utf8");
-    const scheduled = [...workflow.matchAll(/cron:\s*"([^"]+)"/g)].map((m) => m[1]);
-    for (const check of policy.checks.filter((c) => c.cadence === "periodic")) {
-      assert.ok(
-        scheduled.includes(check.cron),
-        `${check.id} runs on ${String(check.cron)}, workflow has ${scheduled.join(", ")}`,
-      );
-    }
-  });
+test("refuses a crash, an analysis that did not complete", () => {
+  assert.match(
+    attribute(fast, report("fast", { gate: "Lint", status: "error" })).reason,
+    /did not complete/,
+  );
+});
+
+test("refuses the wrong Entry Point mode", () => {
+  assert.match(
+    attribute(fast, report("change", { gate: "Lint", status: "failed" })).reason,
+    /mode/,
+  );
+  assert.match(
+    attribute(mutation, report("integral", { gate: "Mutation", status: "failed" })).reason,
+    /mode/,
+  );
+});
+
+test("refuses a periodic failure with no failing check", () => {
+  const blocked = {
+    mode: "change",
+    outcome: "failed",
+    checks: [{ gate: "Mutation", status: "periodic" }],
+  };
+  assert.match(attribute(mutation, blocked).reason, /no check failed/);
+});
+
+test("requires a declared scope to be analyzed exactly as declared", () => {
+  const red = report("change", { gate: "Mutation", status: "failed" });
+  assert.match(attribute(mutation, red, undefined).reason, /not recorded/);
+  assert.match(
+    attribute(mutation, red, { analyzed: ["src/lending/domain/loan.ts"] }).reason,
+    /did not reach/,
+  );
+  const wider = {
+    declared: mutation.declared,
+    analyzed: ["src/lending/domain/loan.ts", "src/main.ts"],
+  };
+  assert.match(attribute(mutation, red, wider).reason, /not the declared/);
+  const unavailable = { declared: mutation.declared, analyzed: "unavailable" };
+  assert.equal(attribute(mutation, red, unavailable).proved, false);
+  const exact = { declared: mutation.declared, analyzed: mutation.declared };
+  assert.equal(attribute(mutation, red, exact).proved, true);
+});
+
+test("defines one proof per Gate in the Gate Floor", () => {
+  const floor = [
+    "Format",
+    "Lint",
+    "Types",
+    "Unit tests",
+    "Integration tests",
+    "E2E tests",
+    "Mutation",
+    "Context boundaries",
+    "Dependency rule",
+    "Static metrics",
+    "Dependency vulnerabilities",
+    "Secrets",
+    "Avoided terms",
+    "Guide pointers",
+  ];
+  assert.deepEqual(proofs.map((p) => p.gate).sort(), floor.sort());
 });

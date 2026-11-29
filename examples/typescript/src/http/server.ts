@@ -1,79 +1,65 @@
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+// A minimal router over node:http. Routes are "METHOD /path/:param" keys; the
+// composition root decides which ones the deliverable ships.
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { Handler, Response } from "./handlers.js";
 
-export interface Reply {
-  readonly status: number;
-  readonly body: unknown;
+export type Routes = Readonly<Record<string, Handler>>;
+
+interface Match {
+  readonly handler: Handler;
+  readonly params: Record<string, string>;
 }
 
-export interface Route {
-  readonly method: string;
-  readonly path: RegExp;
-  handle(params: readonly string[], body: unknown): Promise<Reply>;
-}
-
-/** An error a route maps to a client-facing status. */
-export class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
+export function match(routes: Routes, method: string, path: string): Match | undefined {
+  const segments = path.split("/").filter(Boolean);
+  for (const [key, handler] of Object.entries(routes)) {
+    const [routeMethod, routePath = ""] = key.split(" ");
+    const pattern = routePath.split("/").filter(Boolean);
+    if (routeMethod !== method || pattern.length !== segments.length) continue;
+    const params: Record<string, string> = {};
+    const matches = pattern.every((part, i) => {
+      const segment = segments[i] ?? "";
+      if (part.startsWith(":")) {
+        params[part.slice(1)] = decodeURIComponent(segment);
+        return true;
+      }
+      return part === segment;
+    });
+    if (matches) return { handler, params };
   }
-}
-
-export function reply(status: number, body: unknown): Reply {
-  return { status, body };
-}
-
-/** Reads a required string field from a JSON body, or refuses the request. */
-export function field(body: unknown, key: string): string {
-  const value = (body as Record<string, unknown> | null)?.[key];
-  if (typeof value !== "string") throw new HttpError(400, `${key} must be a string`);
-  return value;
+  return undefined;
 }
 
 async function readBody(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(chunk as Buffer);
   const text = Buffer.concat(chunks).toString("utf8");
-  if (text === "") return null;
+  if (text.length === 0) return undefined;
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    throw new HttpError(400, "the body is not JSON");
+    return undefined;
   }
 }
 
-async function dispatch(routes: readonly Route[], request: IncomingMessage): Promise<Reply> {
-  const path = new URL(request.url ?? "/", "http://localhost").pathname;
-  for (const route of routes) {
-    const match = route.path.exec(path);
-    if (match !== null && route.method === request.method) {
-      return route.handle(match.slice(1), await readBody(request));
-    }
-  }
-  return reply(404, { error: "no such route" });
-}
-
-function failure(error: unknown): Reply {
-  if (error instanceof HttpError) return reply(error.status, { error: error.message });
-  return reply(500, { error: "internal error" });
-}
-
-function send(response: ServerResponse, { status, body }: Reply): void {
-  response.writeHead(status, { "content-type": "application/json" });
-  response.end(JSON.stringify(body));
-}
-
-export function createHttpServer(routes: readonly Route[]): Server {
+export function serve(routes: Routes): Server {
   return createServer((request, response) => {
-    dispatch(routes, request).then(
-      (result) => {
-        send(response, result);
-      },
-      (error: unknown) => {
-        send(response, failure(error));
-      },
-    );
+    const send = ({ status, body }: Response) => {
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(body));
+    };
+    const url = new URL(request.url ?? "/", "http://localhost");
+    const found = match(routes, request.method ?? "GET", url.pathname);
+    if (found === undefined) {
+      send({ status: 404, body: { error: "No such route" } });
+      return;
+    }
+    readBody(request)
+      .then((body) => found.handler({ params: found.params, body }))
+      .then(send)
+      .catch((error: unknown) => {
+        console.error(error);
+        send({ status: 500, body: { error: "Internal error" } });
+      });
   });
 }

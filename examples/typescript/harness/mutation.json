@@ -1,7 +1,6 @@
 {
-  "$comment": "Mutation Gate thresholds, in percent: the Gate Contract's defaults. Core contexts are the ones the context map in .dependency-cruiser.contexts.cjs marks core.",
+  "$comment": "Mutation Gate thresholds. The core contexts are the ones harness/contexts.json classifies as core; their modules are held to the core threshold.",
   "overall": 80,
   "core": 90,
-  "eligible": "^src/.+\\.ts$",
-  "ineligible": "\\.test\\.ts$"
+  "eligible": "^src/.+\\.ts$"
 }

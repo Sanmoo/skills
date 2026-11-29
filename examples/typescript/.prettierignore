@@ -1,4 +1,4 @@
-# Generated or third-party output; the Format Gate measures first-party files.
+# Generated or derived output, never first-party source.
 node_modules/
 dist/
 reports/

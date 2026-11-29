@@ -1,365 +1,355 @@
-// Gate Proofs: for each Gate, introduce the smallest violation it exists to
-// catch, run the Entry Point of its tier with only that violation present, and
-// confirm it goes red because of that Gate; then restore the tree before the
-// next proof. Kept out of both Entry Points; run with `npm run gate-proofs`
-// (or `npm run gate-proofs -- Mutation` for one Gate). The report it writes,
-// reports/gate-proofs.json, is run output; GATE-PROOFS.md is the record.
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// The Gate Proofs: one deliberate violation per Gate, applied to the clean
+// tree one at a time, with the Entry Point of the Gate's tier run on it - the
+// fast one, or the full one in its validation-by-change mode. A proof counts
+// only when the Entry Point's own report shows that exactly one check failed,
+// that it is the Gate under proof, that its analysis completed, and, for a
+// declared scope, that it analyzed exactly the declared files. Every
+// violation is restored, even after a failure. This file is outside both
+// Entry Points.
+//
+// Usage: node scripts/gate-proofs.mjs [gate name...]
+// The raw report goes to reports/gate-proofs.json, which is not committed.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { deleteAssertions } from "./delete-assertions.mjs";
+import { git } from "./lib.mjs";
 
-// Every Gate Contract in the Gate Floor, as the policy names its Gate.
-export const GATE_FLOOR = [
-  "Format",
-  "Lint",
-  "Types",
-  "Unit tests",
-  "Integration tests",
-  "E2E tests",
-  "Mutation",
-  "Context boundaries",
-  "Dependency rule",
-  "Static metrics",
-  "Dependency vulnerabilities",
-  "Secrets",
-  "Avoided terms",
-  "Guide pointers",
-];
+const replace = (file, from, to) => ({
+  file,
+  apply: (text) => {
+    if (!text.includes(from)) throw new Error(`${file} no longer contains ${JSON.stringify(from)}`);
+    return text.replace(from, to);
+  },
+});
+const create = (file, content) => ({ file, create: content });
+const transform = (file, apply) => ({ file, apply });
 
-const replace = (file, from, to) => ({ file, from, to });
-const append = (file, text) => ({ file, append: text });
-const create = (file, text) => ({ file, create: text });
+const ELEVEN_BRANCHES = `
+export function shelfMark(n: number): string {
+  if (n === 1) return "a";
+  if (n === 2) return "b";
+  if (n === 3) return "c";
+  if (n === 4) return "d";
+  if (n === 5) return "e";
+  if (n === 6) return "f";
+  if (n === 7) return "g";
+  if (n === 8) return "h";
+  if (n === 9) return "i";
+  if (n === 10) return "j";
+  return "k";
+}
+`;
 
-export const PROOFS = [
+const LODASH = {
+  version: "4.17.4",
+  resolved: "https://registry.npmjs.org/lodash/-/lodash-4.17.4.tgz",
+  integrity:
+    "sha512-6X37Sq9KCpLSXEh8uM12AKYlviHPNNk4RxiGBn4cmKGJinbXBneWIV7iE/nXkM928O7ytHcHb6+X6Svl0f4hXg==",
+  license: "MIT",
+};
+
+const json = (text) => JSON.parse(text);
+const stringify = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+export const proofs = [
   {
     gate: "Format",
-    violation: "misindent one line of the Catalog domain",
+    tier: "fast",
+    violation: "misindent one line of src/catalog/domain/book.ts",
+    edits: [replace("src/catalog/domain/book.ts", "  const trimmed", "     const trimmed")],
+  },
+  {
+    gate: "Lint",
+    tier: "fast",
+    violation: "add an unused variable to registerBook in src/catalog/domain/book.ts",
     edits: [
       replace(
         "src/catalog/domain/book.ts",
-        "  const bookId = id.trim();",
-        "    const bookId = id.trim();",
+        "  const trimmed",
+        "  const unused = 0;\n  const trimmed",
       ),
     ],
   },
   {
-    gate: "Lint",
-    violation: "add an unused variable to the Catalog domain",
-    edits: [append("src/catalog/domain/book.ts", "\nconst unusedProof = 1;\n")],
-  },
-  {
     gate: "Types",
+    tier: "fast",
     violation: "pass a number where registerBook takes the title string",
     edits: [
       replace(
         "src/catalog/application/catalog-service.ts",
-        "const book = registerBook(id, title);",
-        "const book = registerBook(id, title.length);",
+        "registerBook(this.newId(), title)",
+        "registerBook(this.newId(), title.length)",
       ),
     ],
   },
   {
     gate: "Unit tests",
-    violation: "invert the Overdue condition in the Lending domain",
-    edits: [
-      replace(
-        "src/lending/domain/loan.ts",
-        "dayOf(today) > loan.dueDate",
-        "dayOf(today) < loan.dueDate",
-      ),
-    ],
+    tier: "fast",
+    violation: "invert the Overdue condition in src/lending/domain/loan.ts",
+    edits: [replace("src/lending/domain/loan.ts", "today > loan.dueDate", "today <= loan.dueDate")],
   },
   {
     gate: "Context boundaries",
-    violation: "import the Catalog's non-public domain module from Lending",
+    tier: "fast",
+    violation: "import the Catalog's non-public domain/book.ts from Lending",
     edits: [
       replace(
         "src/lending/application/lending-service.ts",
-        'import type { CatalogService } from "../../catalog/index.js";',
-        'import type { CatalogService } from "../../catalog/index.js";\nimport type { Book } from "../../catalog/domain/book.js";\n\nexport type ProofBook = Book;',
+        "export interface LoanRepository",
+        'export type { Book } from "../../catalog/domain/book.js";\n\nexport interface LoanRepository',
       ),
     ],
   },
   {
     gate: "Dependency rule",
-    violation: "import the Postgres client in the Lending domain",
+    tier: "fast",
+    violation: "import the pg database client in src/lending/domain/loan.ts",
     edits: [
-      replace("src/lending/domain/loan.ts", "/** Days between", 'import "pg";\n\n/** Days between'),
+      replace(
+        "src/lending/domain/loan.ts",
+        "export type Day",
+        'export type { Pool } from "pg";\n\nexport type Day',
+      ),
     ],
   },
   {
     gate: "Static metrics",
-    violation: "write a function with eleven independent branches (complexity 12)",
-    edits: [
-      append(
-        "src/catalog/domain/book.ts",
-        `
-export function shelfOf(code: number): string {
-${Array.from({ length: 11 }, (_, i) => `  if (code === ${String(i)}) return "shelf ${String(i)}";`).join("\n")}
-  return "unshelved";
-}
-`,
-      ),
-    ],
+    tier: "fast",
+    violation: "a function with eleven independent branches in src/catalog/domain/book.ts",
+    edits: [transform("src/catalog/domain/book.ts", (text) => text + ELEVEN_BRANCHES)],
   },
   {
     gate: "Secrets",
-    violation:
-      "add a file containing a well-formed fake AWS access key (base32 body, as the rule requires)",
-    // Assembled at run time, so no committed file carries a well-formed key.
+    tier: "fast",
+    violation: "add config/proof.env holding a well-formed fake AWS access key",
+    // Assembled at run time, so this file itself never holds a well-formed key.
     edits: [
-      create(
-        "config/proof.env",
-        `AWS_ACCESS_KEY_ID=${["AKIA", "Z4Q7VXD2", "LMB3K4WT"].join("")}\n`,
-      ),
+      create("config/proof.env", `AWS_ACCESS_KEY_ID=${["AKIA", "Z7QJ2W4K5N6P3R2T"].join("")}\n`),
     ],
   },
   {
     gate: "Avoided terms",
-    violation: "rename the Borrower's local name in the Lending domain to an avoided synonym",
+    tier: "fast",
+    violation: "rename the Borrower's local name in takeOnLoan to patron",
     edits: [
-      replace(
-        "src/lending/domain/loan.ts",
-        "  const name = borrower.trim();",
-        "  const patron = borrower.trim();",
-      ),
-      replace("src/lending/domain/loan.ts", '  if (name === "")', '  if (patron === "")'),
-      replace("src/lending/domain/loan.ts", "    borrower: name,", "    borrower: patron,"),
+      transform("src/lending/domain/loan.ts", (text) => {
+        const from =
+          "const name = borrower.trim();\n  if (name.length === 0) throw new BorrowerRequired();";
+        if (!text.includes(from) || !text.includes("borrower: name,"))
+          throw new Error("takeOnLoan changed");
+        return text
+          .replace(
+            from,
+            "const patron = borrower.trim();\n  if (patron.length === 0) throw new BorrowerRequired();",
+          )
+          .replace("borrower: name,", "borrower: patron,");
+      }),
     ],
   },
   {
     gate: "Guide pointers",
-    violation: "point a Guide link at a file that does not exist",
+    tier: "fast",
+    violation: "point the architecture link in AGENTS.md at a missing file",
     edits: [
       replace(
         "AGENTS.md",
-        "(docs/guides/architecture.md)",
-        "(docs/guides/architecture-missing.md)",
+        "](docs/guides/architecture.md)",
+        "](docs/guides/architecture-missing.md)",
       ),
     ],
   },
   {
     gate: "Integration tests",
-    violation: "map a Book's title from the wrong column in the Catalog adapter",
+    tier: "full",
+    violation: "map a Book's title from the id column in the Catalog adapter",
     edits: [
       replace(
         "src/catalog/adapters/postgres-book-repository.ts",
-        "{ id: row.id, title: row.title }",
-        "{ id: row.id, title: row.id }",
+        "title: row.title }",
+        "title: row.id }",
       ),
     ],
   },
   {
     gate: "E2E tests",
-    violation: "drop the route that reaches Lending's Loan creation from the shipped composition",
+    tier: "full",
+    violation: "drop the Loan creation route from the shipped composition in src/main.ts",
+    edits: [replace("src/main.ts", '  "POST /lending/loans": lending.takeOnLoan,\n', "")],
+  },
+  {
+    gate: "Dependency vulnerabilities",
+    tier: "full",
+    violation: "lock lodash 4.17.4, which has published critical advisories",
     edits: [
-      replace("src/main.ts", "...lendingRoutes(lending)]", "...lendingRoutes(lending).slice(1)]"),
+      transform("package.json", (text) => {
+        const manifest = json(text);
+        manifest.dependencies.lodash = LODASH.version;
+        return stringify(manifest);
+      }),
+      transform("package-lock.json", (text) => {
+        const lock = json(text);
+        lock.packages[""].dependencies.lodash = LODASH.version;
+        lock.packages["node_modules/lodash"] = LODASH;
+        return stringify(lock);
+      }),
     ],
   },
   {
     gate: "Mutation",
+    tier: "full",
     violation:
-      "delete the assertions of the core Lending tests that cover the Loan, at both levels the mutation run executes",
-    scope: ["src/lending/domain/loan.ts"],
-    // The tests still exercise the Loan; only what they assert is gone. The
-    // mutation run executes unit and integration tests, so deleting the unit
-    // assertions alone leaves the integration tests killing the mutants.
+      "delete the assertions of the core Lending tests that cover the Loan, at the unit and the integration level",
+    declared: ["src/lending/domain/loan.ts"],
     edits: [
-      create(
-        "src/lending/domain/loan.test.ts",
-        `import { it } from "vitest";
-import { isOverdue, recordReturn, takeOnLoan } from "./loan.js";
-
-it("exercises a Loan without asserting anything", () => {
-  const loan = takeOnLoan("loan-1", "b", " Ada ", new Date("2026-03-01T00:00:00Z"));
-  isOverdue(recordReturn(loan, new Date("2026-03-20T00:00:00Z")), new Date("2026-04-01T00:00:00Z"));
-});
-`,
-      ),
-      create(
-        "src/lending/application/lending-service.integration.test.ts",
-        `import { it } from "vitest";
-import { useDatabase } from "../../../test/support/database.js";
-import { createCatalog } from "../../catalog/index.js";
-import { createLending } from "../index.js";
-
-const pool = useDatabase();
-
-it("exercises Lending without asserting anything", async () => {
-  const catalog = await createCatalog(pool);
-  await catalog.register("dispossessed", "The Dispossessed");
-  const lending = await createLending(pool, catalog);
-  const loan = await lending.lend("dispossessed", "Ada");
-  await lending.consult(loan.id);
-  await lending.recordReturn(loan.id);
-});
-`,
-      ),
+      transform("test/unit/lending/loan.test.ts", deleteAssertions),
+      transform("test/integration/lending/lending.test.ts", deleteAssertions),
+      transform("test/integration/http/handlers.test.ts", deleteAssertions),
     ],
-  },
-  {
-    gate: "Dependency vulnerabilities",
-    violation: "lock lodash 4.17.4, which has published critical advisories",
-    edits: [
-      {
-        npm: [
-          "install",
-          "--package-lock-only",
-          "--no-audit",
-          "--no-fund",
-          "--save-exact",
-          "lodash@4.17.4",
-        ],
-      },
-    ],
-    touches: ["package.json", "package-lock.json"],
   },
 ];
 
-const policy = JSON.parse(readFileSync("harness/policy.json", "utf8"));
-const tierOf = (gate) => policy.checks.find((c) => c.gate === gate && c.cadence === "change")?.tier;
-const entryPointOf = (tier) => (tier === "fast" ? ["check-fast"] : ["check"]);
-
-function status() {
-  return execFileSync("git", ["status", "--porcelain", "--", "."], { encoding: "utf8" }).trim();
-}
-
-function refuseUnattributable(selected) {
-  const gates = PROOFS.map((p) => p.gate);
-  const duplicated = gates.filter((g, i) => gates.indexOf(g) !== i);
-  const unproved = GATE_FLOOR.filter((g) => !gates.includes(g));
-  const unknown = gates.filter((g) => !policy.checks.some((c) => c.gate === g));
-  const problems = [
-    ...duplicated.map((g) => `two proofs claim ${g}`),
-    ...unproved.map((g) => `${g} has no proof`),
-    ...unknown.map((g) => `${g} is not a Gate the policy runs`),
-  ];
-  if (selected.length === 0) problems.push("no proof matches the requested Gates");
-  if (status() !== "") problems.push(`the tree is not clean:\n${status()}`);
-  if (problems.length > 0) {
-    console.error(`Gate Proofs refused:\n  ${problems.join("\n  ")}`);
-    process.exit(2);
+// Decides whether one proof's run proved its Gate, from the Entry Point's own
+// report and, for a declared scope, the Gate's record of what it analyzed.
+export function attribute(proof, validation, scopeRecord) {
+  if (validation === undefined) return { proved: false, reason: "the Entry Point wrote no report" };
+  const expectedMode = proof.tier === "fast" ? "fast" : "change";
+  if (validation.mode !== expectedMode) {
+    return { proved: false, reason: `ran the ${validation.mode} mode, not ${expectedMode}` };
   }
-}
-
-function apply(edit) {
-  if (edit.npm) {
-    execFileSync("npm", edit.npm, { stdio: "inherit" });
-    return;
+  if (validation.outcome !== "failed")
+    return { proved: false, reason: `the outcome was ${validation.outcome}` };
+  const red = validation.checks.filter((c) => c.status === "failed" || c.status === "error");
+  if (red.length === 0) return { proved: false, reason: "no check failed" };
+  if (red.length > 1)
+    return { proved: false, reason: `several checks failed: ${red.map((c) => c.gate).join(", ")}` };
+  const [failing] = red;
+  if (failing.gate !== proof.gate)
+    return { proved: false, reason: `${failing.gate} failed instead`, failingGate: failing.gate };
+  if (failing.status !== "failed") {
+    return {
+      proved: false,
+      reason: `${failing.gate} did not complete its analysis`,
+      failingGate: failing.gate,
+    };
   }
-  if (edit.create !== undefined) {
-    mkdirSync(edit.file.split("/").slice(0, -1).join("/") || ".", { recursive: true });
-    writeFileSync(edit.file, edit.create);
-    return;
+  if (proof.declared !== undefined) {
+    if (scopeRecord === undefined)
+      return { proved: false, reason: "the analyzed scope was not recorded" };
+    const same = (a, b) =>
+      Array.isArray(a) && Array.isArray(b) && [...a].sort().join() === [...b].sort().join();
+    if (!same(scopeRecord.declared, proof.declared))
+      return { proved: false, reason: "the declared scope did not reach the Gate" };
+    if (!same(scopeRecord.analyzed, proof.declared)) {
+      return {
+        proved: false,
+        reason: `analyzed ${JSON.stringify(scopeRecord.analyzed)}, not the declared files`,
+      };
+    }
   }
-  const text = readFileSync(edit.file, "utf8");
-  let next;
-  if (edit.append !== undefined) next = text + edit.append;
-  else if (edit.deleteLines)
-    next = text
-      .split("\n")
-      .filter((line) => !edit.deleteLines.test(line))
-      .join("\n");
-  else {
-    if (!text.includes(edit.from))
-      throw new Error(
-        `proof edit does not apply: ${edit.file} has no ${JSON.stringify(edit.from)}`,
-      );
-    next = text.replace(edit.from, edit.to);
-  }
-  if (next === text) throw new Error(`proof edit changed nothing in ${edit.file}`);
-  writeFileSync(edit.file, next);
+  return { proved: true, failingGate: failing.gate };
 }
 
-function restore() {
-  execFileSync("git", ["checkout", "--", "."]);
-  execFileSync("git", ["clean", "-fdq", "--", "."]);
-}
-
-function readJson(path) {
-  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
-}
-
-/**
- * Whether one proof's run went red because of its Gate: the Entry Point
- * failed, the failing check is the Gate under proof, that check actually ran
- * and failed, and a declared scope was analyzed exactly as declared by an
- * analysis that completed. A missing report or scope record attributes nothing.
- */
-export function attribute(proof, exitStatus, report, scopeRecord) {
-  const failingGate = report?.failed?.gate ?? null;
-  const ran = report?.checks.find((c) => c.gate === proof.gate && c.outcome === "failed");
-  const result = { failingGate, scope: ran ? ran.scope : null };
-  if (proof.scope) {
-    result.declared = proof.scope;
-    result.analyzed = scopeRecord?.analyzed ?? "unavailable";
-  }
-  const scopeHeld =
-    !proof.scope ||
-    (Array.isArray(result.analyzed) &&
-      JSON.stringify(result.analyzed) === JSON.stringify(proof.scope));
-  result.outcome =
-    exitStatus !== 0 && failingGate === proof.gate && ran !== undefined && scopeHeld
-      ? "red because of the Gate"
-      : "not proved";
-  return result;
-}
-
-function prove(proof) {
-  const tier = tierOf(proof.gate);
-  const target = entryPointOf(tier);
-  const reportFile = tier === "fast" ? "reports/fast.json" : "reports/validation.json";
-  rmSync(reportFile, { force: true });
-  rmSync("reports/mutation/scope.json", { force: true });
-  const record = {
-    gate: proof.gate,
-    tier,
-    entryPoint: `make ${target.join(" ")}`,
-    violation: proof.violation,
-  };
+const readReport = (file) => {
   try {
-    for (const edit of proof.edits) apply(edit);
-    record.files = proof.touches ?? [...new Set(proof.edits.map((e) => e.file))];
+    return json(readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+};
+
+async function apply(edits) {
+  const originals = [];
+  try {
+    for (const edit of edits) {
+      if (edit.create !== undefined) {
+        if (existsSync(edit.file)) throw new Error(`${edit.file} already exists`);
+        originals.push({ file: edit.file, created: true });
+        mkdirSync(path.dirname(edit.file), { recursive: true });
+        writeFileSync(edit.file, edit.create);
+      } else {
+        const text = readFileSync(edit.file, "utf8");
+        originals.push({ file: edit.file, text });
+        writeFileSync(edit.file, await edit.apply(text));
+      }
+    }
+  } catch (error) {
+    restore(originals);
+    throw error;
+  }
+  return originals;
+}
+
+function restore(originals) {
+  for (const original of [...originals].reverse()) {
+    if (original.created) {
+      rmSync(original.file, { force: true });
+      const dir = path.dirname(original.file);
+      if (dir !== "." && existsSync(dir) && readdirSync(dir).length === 0)
+        rmSync(dir, { recursive: true });
+    } else writeFileSync(original.file, original.text);
+  }
+}
+
+async function prove(proof) {
+  const originals = await apply(proof.edits);
+  try {
+    rmSync("reports/validation.json", { force: true });
+    rmSync("reports/mutation/scope.json", { force: true });
     const env = { ...process.env };
     delete env.MUTATION_SCOPE;
-    if (proof.scope) env.MUTATION_SCOPE = proof.scope.join(",");
-    console.log(`\n### ${proof.gate}: ${proof.violation}\n`);
-    const run = spawnSync("make", ["--no-print-directory", ...target], { stdio: "inherit", env });
-    record.exitStatus = run.status;
-    const scopeRecord = proof.scope ? readJson("reports/mutation/scope.json") : undefined;
-    Object.assign(record, attribute(proof, run.status, readJson(reportFile), scopeRecord));
-  } catch (error) {
-    record.outcome = "not proved";
-    record.error = error.message;
+    if (proof.declared !== undefined) env.MUTATION_SCOPE = proof.declared.join(",");
+    const target = proof.tier === "fast" ? "check-fast" : "check";
+    const run = spawnSync("make", [target, "MODE=change"], { stdio: "inherit", env });
+    const validation = readReport("reports/validation.json");
+    const scopeRecord = readReport("reports/mutation/scope.json");
+    return {
+      gate: proof.gate,
+      tier: proof.tier,
+      entryPoint: proof.tier === "fast" ? "make check-fast" : "make check",
+      violation: proof.violation,
+      exitStatus: run.status,
+      declared: proof.declared,
+      analyzed: proof.declared === undefined ? undefined : (scopeRecord?.analyzed ?? "unavailable"),
+      ...attribute(proof, validation, scopeRecord),
+    };
   } finally {
-    restore();
+    restore(originals);
   }
-  if (status() !== "") {
-    console.error(`the tree did not survive the ${proof.gate} proof:\n${status()}`);
-    process.exit(2);
-  }
-  return record;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const requested = process.argv.slice(2);
-  const selected =
-    requested.length === 0 ? PROOFS : PROOFS.filter((p) => requested.includes(p.gate));
-  refuseUnattributable(selected);
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const results = selected.map(prove);
+  const dirty = git(["status", "--porcelain", "--", "."]).out;
+  if (dirty !== "") {
+    console.error(`Gate Proofs run on a clean tree; commit or set aside:\n${dirty}`);
+    process.exit(2);
+  }
+  const wanted = process.argv.slice(2);
+  const selected = wanted.length === 0 ? proofs : proofs.filter((p) => wanted.includes(p.gate));
+  const results = [];
+  for (const proof of selected) {
+    console.log(`\n######## Gate Proof: ${proof.gate} - ${proof.violation}`);
+    results.push(await prove(proof));
+    const last = results.at(-1);
+    console.log(
+      `######## ${proof.gate}: ${last.proved ? "red because of the Gate" : `NOT PROVED (${last.reason})`}`,
+    );
+  }
+  const commit = git(["rev-parse", "HEAD"]).out;
   mkdirSync("reports", { recursive: true });
   writeFileSync(
     "reports/gate-proofs.json",
-    `${JSON.stringify({ commit, finishedAt: new Date().toISOString(), results }, null, 2)}\n`,
+    stringify({ commit, finishedAt: new Date().toISOString(), results }),
   );
-  console.log("\n── Gate Proofs");
-  for (const r of results) {
-    const scopes = r.declared
-      ? `; declared ${r.declared.join(", ")}; analyzed ${Array.isArray(r.analyzed) ? r.analyzed.join(", ") : r.analyzed}`
-      : "";
-    console.log(
-      `   ${r.outcome === "red because of the Gate" ? "✔" : "✘"} ${r.gate} (${r.entryPoint}): ${r.outcome}; failing Gate ${String(r.failingGate)}${scopes}`,
-    );
+  const left = git(["status", "--porcelain", "--", "."]).out;
+  if (left !== "") {
+    console.error(`The tree was not restored:\n${left}`);
+    process.exit(2);
   }
-  process.exit(results.every((r) => r.outcome === "red because of the Gate") ? 0 : 1);
+  console.log("\nGate Proofs:");
+  for (const r of results)
+    console.log(
+      `  ${r.proved ? "✔" : "✘"} ${r.gate}: ${r.proved ? "red because of the Gate" : r.reason}`,
+    );
+  process.exit(results.every((r) => r.proved) ? 0 : 1);
 }

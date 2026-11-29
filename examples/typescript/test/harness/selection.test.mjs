@@ -1,236 +1,138 @@
-// The selection policy's rules, on a fixture policy and graph.
+// The selection policy's rules, on fixed inputs: equivalent changes select the
+// same checks over the same scopes.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
-import { KNOWN_CHECKS } from "../../scripts/gates.mjs";
-import { cost, dependents, globToRegExp, plan, wideningReason } from "../../scripts/selection.mjs";
+import { test } from "node:test";
+import { readJson } from "../../scripts/lib.mjs";
+import { select } from "../../scripts/selection.mjs";
 
-const check = (id, extra = {}) => ({
-  id,
-  gate: id,
-  tier: "fast",
-  appliesTo: ["src/**/*.ts"],
-  scope: "affected",
-  cadence: "change",
-  costSeconds: 10,
-  ...extra,
-});
-
-const policy = {
-  version: 1,
-  budgetSeconds: 100,
-  dependencyRoots: ["src", "test"],
-  sharedConfiguration: ["package.json", "harness/**"],
-  checks: [
-    check("lint"),
-    check("types", { scope: "whole" }),
-    check("docs", { appliesTo: ["**/*.md"], scope: "whole" }),
-    check("mutation", { scope: "changed", integral: "covered by mutation-whole" }),
-    check("mutation-whole", { scope: "whole", cadence: "periodic" }),
-  ],
+const policy = readJson("harness/policy.json");
+const files = [
+  "src/lending/domain/loan.ts",
+  "src/lending/index.ts",
+  "src/main.ts",
+  "test/unit/lending/loan.test.ts",
+  "test/unit/catalog/book.test.ts",
+  "features/library_lending.feature",
+  "docs/guides/architecture.md",
+  "package.json",
+];
+const graph = {
+  imports: new Map([
+    ["src/lending/index.ts", ["src/lending/domain/loan.ts"]],
+    ["src/main.ts", ["src/lending/index.ts"]],
+    ["test/unit/lending/loan.test.ts", ["src/lending/domain/loan.ts"]],
+  ]),
+  unresolved: [],
 };
+const change = (...paths) => ({
+  base: "main",
+  established: true,
+  comparison: "abc",
+  files: paths.map((p) =>
+    typeof p === "string"
+      ? { path: p, repoPath: `examples/typescript/${p}`, outside: false, deleted: false }
+      : p,
+  ),
+});
+const plan = (c, extra = {}) =>
+  select({ mode: "change", change: c, graph, policy, files, version: "test", ...extra });
+const check = (p, id) => p.checks.find((c) => c.id === id);
 
-const graph = new Map([
-  ["src/catalog/index.ts", ["src/catalog/book.ts"]],
-  ["src/catalog/book.ts", []],
-  ["src/lending/service.ts", ["src/catalog/index.ts"]],
-  ["src/http/routes.ts", ["src/lending/service.ts"]],
-  ["src/lending/other.ts", []],
-]);
-
-const change = (...files) => ({ files, deleted: [] });
-const entry = (result, id) => result.entries.find((e) => e.check.id === id);
-
-describe("globs", () => {
-  it("match across directories and within one", () => {
-    assert.ok(globToRegExp("src/**/*.ts").test("src/a/b/c.ts"));
-    assert.ok(globToRegExp("src/**/*.ts").test("src/c.ts"));
-    assert.ok(!globToRegExp("*.md").test("docs/a.md"));
-    assert.ok(globToRegExp("**").test("a/b"));
-    assert.ok(globToRegExp(".dependency-cruiser.*.cjs").test(".dependency-cruiser.base.cjs"));
-  });
+test("a change selects its dependents without widening", () => {
+  const p = plan(change("src/lending/domain/loan.ts"));
+  assert.deepEqual(p.widened, []);
+  assert.deepEqual(check(p, "unit-tests").scope, ["test/unit/lending/loan.test.ts"]);
+  assert.equal(check(p, "e2e-tests").status, "selected");
+  assert.deepEqual(check(p, "mutation").scope, ["src/lending/domain/loan.ts"]);
+  assert.ok(p.affected.includes("src/main.ts"));
 });
 
-describe("dependents", () => {
-  it("are found transitively", () => {
-    assert.deepEqual(dependents(["src/catalog/book.ts"], graph), [
-      "src/catalog/index.ts",
-      "src/http/routes.ts",
-      "src/lending/service.ts",
-    ]);
-  });
+test("a check with no affected input is not applicable", () => {
+  const p = plan(change("docs/guides/architecture.md"));
+  assert.equal(check(p, "unit-tests").status, "not-applicable");
+  assert.equal(check(p, "mutation").status, "not-applicable");
+  assert.equal(check(p, "guide-pointers").status, "selected");
 });
 
-describe("validation by change", () => {
-  it("verifies the files that depend on a change, not only the change", () => {
-    const result = plan("change", policy, change("src/catalog/book.ts"), graph, undefined);
-    assert.equal(result.widened, null);
-    assert.deepEqual(entry(result, "lint").scope, [
-      "src/catalog/book.ts",
-      "src/catalog/index.ts",
-      "src/http/routes.ts",
-      "src/lending/service.ts",
-    ]);
-    assert.equal(entry(result, "types").scope, "whole");
-    assert.equal(entry(result, "mutation").scope, "changed");
-  });
-
-  it("reports a check with no affected input as not applicable", () => {
-    const result = plan("change", policy, change("docs/guide.md"), graph, undefined);
-    assert.equal(entry(result, "lint").decision, "not-applicable");
-    assert.equal(entry(result, "docs").decision, "run");
-  });
-
-  it("widens on a shared configuration or policy change", () => {
-    for (const file of ["package.json", "harness/policy.json"]) {
-      const result = plan("change", policy, change(file), graph, undefined);
-      assert.match(result.widened, /shared configuration changed/);
-      for (const e of result.entries.filter((e) => e.check.cadence === "change")) {
-        assert.equal(e.scope, e.check.scope === "changed" ? "changed" : "whole", e.check.id);
-      }
-      assert.equal(entry(result, "mutation-whole").decision, "periodic");
-    }
-  });
-
-  it("widens when the impact cannot be established", () => {
-    assert.match(wideningReason({ widened: "no base" }, policy, graph), /impact unknown: no base/);
-    assert.match(wideningReason(change("src/a.ts"), policy, undefined), /graph could not be built/);
-    assert.match(wideningReason(change("src/new.ts"), policy, graph), /cannot place src\/new.ts/);
-    assert.match(
-      wideningReason(
-        { files: ["src/catalog/book.ts"], deleted: ["src/catalog/book.ts"] },
-        policy,
-        graph,
-      ),
-      /deleted modules/,
-    );
-  });
-
-  it("widens on a change outside the project and on an import the graph cannot place", () => {
-    assert.match(
-      wideningReason(
-        { files: [], deleted: [], outside: [".github/workflows/check.yml"] },
-        policy,
-        graph,
-      ),
-      /outside the project: .github\/workflows\/check.yml/,
-    );
-    const unresolved = new Map(graph);
-    unresolved.unresolved = ["src/lending/service.ts"];
-    assert.match(
-      wideningReason(change("src/lending/other.ts"), policy, unresolved),
-      /cannot place an import/,
-    );
-  });
-
-  it("never hands a deleted file to a check, but still verifies its dependents", () => {
-    const deletion = { files: ["src/catalog/book.ts", "docs/old.md"], deleted: ["docs/old.md"] };
-    const result = plan("change", policy, deletion, graph, undefined);
-    assert.ok(!entry(result, "lint").scope.includes("docs/old.md"));
-    assert.equal(entry(result, "docs").decision, "run");
-    const onlyDeleted = plan(
-      "change",
-      policy,
-      { files: ["docs/old.md"], deleted: ["docs/old.md"] },
-      graph,
-      undefined,
-    );
-    assert.equal(entry(onlyDeleted, "lint").decision, "not-applicable");
-  });
-
-  it("selects the same checks over the same scopes for equivalent changes", () => {
-    const a = plan("change", policy, change("src/lending/other.ts"), graph, undefined);
-    const b = plan(
-      "change",
-      policy,
-      change("src/lending/other.ts"),
-      new Map([...graph].reverse()),
-      undefined,
-    );
-    assert.deepEqual(
-      a.entries.map((e) => [e.check.id, e.decision, e.scope]),
-      b.entries.map((e) => [e.check.id, e.decision, e.scope]),
-    );
-  });
-
-  it("reports a periodic check with its last integral result instead of running it", () => {
-    const integral = {
-      finishedAt: "t",
-      commit: "c",
-      policyVersion: "v",
-      checks: { "mutation-whole": "passed" },
-    };
-    const result = plan("change", policy, change("src/lending/other.ts"), graph, integral);
-    assert.deepEqual(entry(result, "mutation-whole"), {
-      check: policy.checks[4],
-      decision: "periodic",
-      last: { outcome: "passed", at: "t", commit: "c", policyVersion: "v" },
-      blocking: false,
-    });
-    assert.deepEqual(plan("change", policy, change("a.md"), graph, undefined).entries[4].last, {
-      outcome: "not recorded",
-    });
-  });
-
-  it("is not green while a periodic failure covers the change, and proceeds when the change is independent", () => {
-    const integral = { checks: { "mutation-whole": "failed" } };
-    assert.equal(
-      entry(
-        plan("change", policy, change("src/lending/other.ts"), graph, integral),
-        "mutation-whole",
-      ).blocking,
-      true,
-    );
-    assert.equal(
-      entry(plan("change", policy, change("docs/a.md"), graph, integral), "mutation-whole")
-        .blocking,
-      false,
-    );
-    assert.equal(
-      entry(plan("change", policy, change("package.json"), graph, integral), "mutation-whole")
-        .blocking,
-      true,
-    );
-  });
-
-  it("estimates the cost of what it would run", () => {
-    assert.equal(
-      cost(plan("change", policy, change("src/lending/other.ts"), graph, undefined).entries),
-      30,
-    );
-  });
+test("shared configuration widens to every check over its whole input", () => {
+  const p = plan(change("package.json"));
+  assert.match(p.widened.join(), /shared configuration changed: package.json/);
+  assert.deepEqual(check(p, "unit-tests").scope, [
+    "test/unit/catalog/book.test.ts",
+    "test/unit/lending/loan.test.ts",
+  ]);
+  assert.equal(check(p, "integration-tests").status, "selected");
 });
 
-describe("integral validation", () => {
-  it("runs every check over its whole input, periodic ones included", () => {
-    const result = plan("integral", policy, null, null, null);
-    assert.equal(entry(result, "mutation-whole").decision, "run");
-    assert.equal(entry(result, "mutation").decision, "covered");
-    assert.ok(result.entries.filter((e) => e.decision === "run").every((e) => e.scope === "whole"));
-  });
+test("widening keeps Mutation's changed set and the periodic check periodic", () => {
+  const p = plan(change("package.json", "src/lending/domain/loan.ts"));
+  assert.deepEqual(check(p, "mutation").scope, ["src/lending/domain/loan.ts"]);
+  assert.equal(check(p, "mutation-integral").status, "periodic");
 });
 
-describe("the project's policy", () => {
-  const project = JSON.parse(readFileSync("harness/policy.json", "utf8"));
-
-  it("gives every check a command, a tier, a cadence, a scope, and a cost", () => {
-    for (const c of project.checks) {
-      assert.ok(KNOWN_CHECKS.includes(c.id), `${c.id} has a command`);
-      assert.ok(["fast", "full"].includes(c.tier), `${c.id} tier`);
-      assert.ok(["change", "periodic"].includes(c.cadence), `${c.id} cadence`);
-      assert.ok(["affected", "whole", "changed"].includes(c.scope), `${c.id} scope`);
-      assert.ok(c.costSeconds > 0, `${c.id} cost`);
-    }
+test("missing impact information widens the selection", () => {
+  const outside = { repoPath: "README.md", outside: true, deleted: false };
+  assert.match(plan(change(outside)).widened.join(), /outside the project/);
+  const ci = { repoPath: ".github/workflows/check.yml", outside: true, deleted: false };
+  assert.match(plan(change(ci)).widened.join(), /shared configuration outside the project/);
+  const unresolved = select({
+    mode: "change",
+    change: change("src/main.ts"),
+    graph: { ...graph, unresolved: ["src/main.ts imports ./gone.js"] },
+    policy,
+    files,
+    version: "test",
   });
+  assert.match(unresolved.widened.join(), /cannot place/);
+  const unknown = plan({ base: "main", established: false, reason: "no base", files: [] });
+  assert.match(unknown.widened.join(), /cannot be established/);
+  assert.match(check(unknown, "mutation").scope, /whole codebase/);
+});
 
-  it("states the protection and residual risk of every periodic check", () => {
-    for (const c of project.checks.filter((c) => c.cadence === "periodic")) {
-      assert.ok(c.schedule && c.cron && c.protectionBetweenRuns && c.residualRisk, c.id);
-    }
-  });
+test("a deleted file affects its dependents but is never handed to a check", () => {
+  const p = plan(
+    change({ path: "src/lending/domain/gone.ts", repoPath: "x", outside: false, deleted: true }),
+  );
+  for (const c of p.checks) {
+    if (Array.isArray(c.scope)) assert.ok(!c.scope.includes("src/lending/domain/gone.ts"), c.id);
+  }
+  assert.equal(check(p, "e2e-tests").status, "selected");
+});
 
-  it("fits a fully widened change in the budget", () => {
-    const widened = plan("change", project, change("package.json"), new Map(), undefined);
-    assert.ok(cost(widened.entries) <= project.budgetSeconds);
+test("required validation beyond the budget is inconclusive", () => {
+  const p = select({
+    mode: "change",
+    change: change("src/lending/domain/loan.ts"),
+    graph,
+    policy: { ...policy, budgetSeconds: 1 },
+    files,
+    version: "test",
   });
+  assert.ok(p.inconclusive);
+  assert.match(p.inconclusive.decision, /budget/);
+});
+
+test("a periodic failure covers only the changes in its scope", () => {
+  const integralStatus = {
+    finishedAt: "t",
+    results: { "mutation-integral": { status: "failed" } },
+  };
+  const inScope = plan(change("src/lending/domain/loan.ts"), { integralStatus });
+  assert.equal(check(inScope, "mutation-integral").blocks, true);
+  const independent = plan(change("docs/guides/architecture.md"), { integralStatus });
+  assert.equal(check(independent, "mutation-integral").blocks, false);
+  assert.equal(check(independent, "mutation-integral").lastResult, "failed");
+  assert.equal(check(plan(change("src/main.ts")), "mutation-integral").lastResult, "not recorded");
+});
+
+test("integral validation runs every check, the periodic one included", () => {
+  const p = select({ mode: "integral", policy, files, version: "test" });
+  assert.equal(check(p, "mutation-integral").status, "selected");
+  assert.ok(p.checks.filter((c) => c.id !== "mutation").every((c) => c.status === "selected"));
+});
+
+test("the fast mode runs only fast Gates", () => {
+  const p = select({ mode: "fast", policy, files, version: "test" });
+  assert.ok(p.checks.length > 0);
+  assert.ok(p.checks.every((c) => c.tier === "fast"));
 });

@@ -1,62 +1,60 @@
-// Starts the built service as it ships: dist/main.js in its own process,
-// against a real Postgres container. The service's "listening on port" line is
-// the readiness signal; there is no fixed sleep.
+// Runs the deliverable as it ships: the built dist/main.js as its own process,
+// against a real Postgres, reached only over HTTP.
 import { spawn, type ChildProcess } from "node:child_process";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { POSTGRES_IMAGE } from "../../test/support/postgres.js";
 
 const READY = /listening on port (\d+)/;
-const READY_TIMEOUT_MS = 30_000;
+const STARTUP_TIMEOUT_MS = 30_000;
 
 export interface RunningService {
   readonly baseUrl: string;
   stop(): Promise<void>;
 }
 
-function waitForReadiness(child: ChildProcess): Promise<number> {
+// Waits for the readiness signal the service prints once it accepts requests;
+// a process that exits or stays silent fails the run instead of being waited on.
+function awaitReadiness(child: ChildProcess): Promise<number> {
   return new Promise((resolve, reject) => {
     let output = "";
     const timer = setTimeout(() => {
       reject(
         new Error(
-          `the service gave no readiness signal within ${String(READY_TIMEOUT_MS)} ms:\n${output}`,
+          `the service gave no readiness signal within ${String(STARTUP_TIMEOUT_MS)} ms:\n${output}`,
         ),
       );
-    }, READY_TIMEOUT_MS);
-    const read = (chunk: Buffer): void => {
+    }, STARTUP_TIMEOUT_MS);
+    const onData = (chunk: Buffer) => {
       output += chunk.toString();
-      const match = READY.exec(output);
-      if (match?.[1] !== undefined) {
+      const ready = READY.exec(output);
+      if (ready?.[1] !== undefined) {
         clearTimeout(timer);
-        resolve(Number(match[1]));
+        resolve(Number(ready[1]));
       }
     };
-    child.stdout?.on("data", read);
-    child.stderr?.on("data", read);
+    child.stdout?.on("data", onData);
+    child.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     child.on("exit", (code) => {
       clearTimeout(timer);
       reject(
-        new Error(`the service exited with code ${String(code)} before it was ready:\n${output}`),
+        new Error(`the service exited with status ${String(code)} before it was ready:\n${output}`),
       );
     });
   });
 }
 
-export async function startService(
-  entry = process.env.E2E_ARTIFACT ?? "dist/main.js",
-): Promise<RunningService> {
+export async function startService(entry: string): Promise<RunningService> {
   const database: StartedPostgreSqlContainer = await new PostgreSqlContainer(
-    POSTGRES_IMAGE,
+    "postgres:17.2",
   ).start();
   const child = spawn(process.execPath, [entry], {
     env: { ...process.env, DATABASE_URL: database.getConnectionUri(), PORT: "0" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   try {
-    const port = await waitForReadiness(child);
+    const port = await awaitReadiness(child);
     return {
       baseUrl: `http://127.0.0.1:${String(port)}`,
-      stop: async () => {
+      async stop() {
         child.kill("SIGTERM");
         await database.stop();
       },

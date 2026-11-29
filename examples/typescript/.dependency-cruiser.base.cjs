@@ -1,14 +1,16 @@
-// Shared dependency-cruiser options for the Context boundaries, Dependency
-// rule, and Static metrics (cycles) Gates. Third-party code is not followed,
-// but stays visible as a dependency target, so a rule that forbids importing
-// it still sees the import.
+// Shared dependency-cruiser options. node_modules is excluded from traversal
+// only (doNotFollow), never from rule targets, so a rule still sees an import
+// of a third-party package.
 module.exports = {
-  doNotFollow: { path: "node_modules" },
-  tsPreCompilationDeps: true,
-  tsConfig: { fileName: "tsconfig.json" },
-  enhancedResolveOptions: {
-    extensions: [".ts", ".mjs", ".js"],
-    exportsFields: ["exports"],
-    conditionNames: ["import", "require", "node", "default", "types"],
+  options: {
+    doNotFollow: { path: "node_modules" },
+    tsConfig: { fileName: "tsconfig.json" },
+    tsPreCompilationDeps: true,
+    moduleSystems: ["es6", "cjs"],
+    enhancedResolveOptions: {
+      exportsFields: ["exports"],
+      conditionNames: ["import", "require", "node", "default", "types"],
+      extensions: [".ts", ".js", ".mjs", ".cjs", ".json"],
+    },
   },
 };

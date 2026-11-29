@@ -1,36 +1,87 @@
-// A disposable copy of the project for the rehearsal and the e2e executor
-// verification: every file git does not ignore, with node_modules linked
-// rather than copied. Nothing done in the copy reaches the working tree.
-import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+// A disposable copy of the project in its own throwaway repository, laid out
+// as in this one (the project under examples/typescript/, CI config under
+// .github/), with the base committed on main. Rehearsals change it freely.
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import path from "node:path";
+import { projectFiles, projectPrefix, repositoryRoot } from "./lib.mjs";
 
-export function disposableCopy(prefix) {
-  const source = process.cwd();
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  const files = execFileSync(
-    "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-    {
-      encoding: "utf8",
-    },
-  )
-    .split("\0")
-    .filter(Boolean);
-  for (const file of files) {
-    mkdirSync(dirname(join(dir, file)), { recursive: true });
-    try {
-      cpSync(join(source, file), join(dir, file), { verbatimSymlinks: true });
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error; // a file deleted in the working tree
-    }
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "rehearsal",
+  GIT_AUTHOR_EMAIL: "rehearsal@localhost",
+  GIT_COMMITTER_NAME: "rehearsal",
+  GIT_COMMITTER_EMAIL: "rehearsal@localhost",
+};
+
+export function disposableCopy(label) {
+  const root = mkdtempSync(path.join(tmpdir(), `${label}-`));
+  const project = path.join(root, projectPrefix());
+  for (const file of projectFiles()) {
+    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+    cpSync(file, path.join(project, file), { verbatimSymlinks: true });
   }
-  symlinkSync(resolve(source, "node_modules"), join(dir, "node_modules"));
+  cpSync(path.join(repositoryRoot(), ".github"), path.join(root, ".github"), { recursive: true });
+  symlinkSync(path.resolve("node_modules"), path.join(project, "node_modules"));
+
+  const git = (...args) => {
+    const result = spawnSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      env: { ...process.env, ...IDENTITY },
+    });
+    if (result.status !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  git("init", "-q", "-b", "main");
+  // The linked node_modules is a symlink, which the project's "node_modules/"
+  // ignore pattern does not match.
+  writeFileSync(path.join(root, ".git/info/exclude"), `${projectPrefix()}node_modules\n`);
+  git("add", ".");
+  git("commit", "-qm", "base");
+
   return {
-    dir,
-    remove: () => {
-      rmSync(dir, { recursive: true, force: true });
+    root,
+    project,
+    git,
+    read: (file) => readFileSync(path.join(project, file), "utf8"),
+    write: (file, text) => {
+      mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
+      writeFileSync(path.join(project, file), text);
     },
+    edit(file, from, to) {
+      const text = this.read(file);
+      if (!text.includes(from))
+        throw new Error(`${file} no longer contains ${JSON.stringify(from)}`);
+      this.write(file, text.replace(from, to));
+    },
+    // Runs a command in the copy's project directory with its output shown.
+    run(command, args, env = {}) {
+      const clean = { ...process.env, ...env };
+      delete clean.MUTATION_SCOPE;
+      delete clean.MUTATION_BASE;
+      const result = spawnSync(command, args, {
+        cwd: project,
+        stdio: "inherit",
+        env: { ...clean, ...env },
+      });
+      return result.status;
+    },
+    report(file) {
+      try {
+        return JSON.parse(this.read(file));
+      } catch {
+        return undefined;
+      }
+    },
+    remove: () => rmSync(root, { recursive: true, force: true }),
   };
 }

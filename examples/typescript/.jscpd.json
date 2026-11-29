@@ -1,11 +1,10 @@
 {
   "threshold": 3,
-  "path": ["src"],
+  "minTokens": 50,
   "format": ["typescript"],
-  "ignore": ["**/*.test.ts"],
+  "path": ["src", "test", "features"],
   "reporters": ["console", "json"],
   "output": "reports/jscpd",
   "absolute": false,
-  "gitignore": true,
-  "exitCode": 1
+  "gitignore": true
 }
