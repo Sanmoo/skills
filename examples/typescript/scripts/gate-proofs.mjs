@@ -56,13 +56,17 @@ const LODASH = {
 const json = (text) => JSON.parse(text);
 const stringify = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
-// The Entry Point a proof of each tier runs, and the mode it runs it in. A
-// proof of a Gate whose checks are all periodic would add its tier here.
-const TIERS = {
+// The Entry Point a proof of each tier runs, with the mode that tier's Gates
+// normally run in. The mode follows the Gate's checks and never the tier: a
+// Gate whose checks are all periodic runs in integral mode, as ADR 0010
+// states, and the example has no such Gate, so no proof here takes that mode.
+const ENTRY_POINTS = {
   fast: { mode: "fast", target: "check-fast", entryPoint: "make check-fast" },
   full: { mode: "change", target: "check", entryPoint: "make check" },
 };
-const tierOf = (proof) => TIERS[proof.tier];
+// Only the full Entry Point reads MODE; check-fast always runs the fast mode.
+const MODE_VARIABLE = { check: true, "check-fast": false };
+const entryPointOf = (proof) => ENTRY_POINTS[proof.tier];
 
 export const proofs = [
   {
@@ -225,7 +229,7 @@ export const proofs = [
 // report and, for a declared scope, the Gate's record of what it analyzed.
 export function attribute(proof, validation, scopeRecord) {
   if (validation === undefined) return { proved: false, reason: "the Entry Point wrote no report" };
-  const { mode } = tierOf(proof);
+  const { mode } = entryPointOf(proof);
   if (validation.mode !== mode) {
     return { proved: false, reason: `ran the ${validation.mode} mode, not ${mode}` };
   }
@@ -366,8 +370,9 @@ function runEntryPoint(proof) {
   const env = { ...process.env };
   delete env.MUTATION_SCOPE;
   if (proof.declared !== undefined) env.MUTATION_SCOPE = proof.declared.join(",");
-  const { mode, target } = tierOf(proof);
-  const run = spawnSync("make", [target, `MODE=${mode}`], { stdio: "inherit", env });
+  const { mode, target } = entryPointOf(proof);
+  const args = MODE_VARIABLE[target] ? [target, `MODE=${mode}`] : [target];
+  const run = spawnSync("make", args, { stdio: "inherit", env });
   return {
     exitStatus: run.status,
     validation: readReport(RECORDS.validation),
@@ -378,7 +383,7 @@ function runEntryPoint(proof) {
 async function prove(proof) {
   const integral = holdIntegralRecord();
   try {
-    const { mode, entryPoint } = tierOf(proof);
+    const { mode, entryPoint } = entryPointOf(proof);
     const recorded = {
       gate: proof.gate,
       tier: proof.tier,
