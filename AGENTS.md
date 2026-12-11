@@ -3,6 +3,7 @@
 Personal agent skills, installed with the skills CLI. Each skill lives in `skills/<name>/`.
 
 - `make check` is the full Entry Point and the one CI calls for a change; a change is done when it is green. `make check-fast` runs the offline subset.
+- `main` is protected on the remote: a change lands from its branch through a pull request, in a fast-forward from the branch's starting checkout, and never by a direct push to `main`, which the remote rejects. Push the branch, open the PR, and report its URL.
 - The output of a run is not committed — a Gate Proof report, test output, a rehearsal log: it describes one tree at one moment, not the current one. Commit what reproduces it: the command, the workflow, or the executable proof file that ties each Gate's proof to its outcome.
 - The code is the source of truth; see [ADR 0001](docs/adr/0001-code-is-the-source-of-truth.md). Name things after [GLOSSARY.md](GLOSSARY.md): terms under `_Avoid_` fail the check.
 - This repository's own Harness is the minimal one that guards these documents; the TypeScript Stack Example is where the skill's Gate Contracts, including the two validation modes, are realized and rehearsed.
