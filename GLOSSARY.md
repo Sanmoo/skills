@@ -36,12 +36,20 @@ _Avoid_: Actual behavior, Runtime behavior
 A test that records behavior the existing application already exhibits, including behavior that looks surprising but is stable, so a change that alters it fails instead of passing unnoticed. It characterizes what the application does today and is not an audit of whether that behavior is right.
 _Avoid_: Characterization test, Golden test
 
+**Establishment spec**:
+The parent issue in the target repository's issue tracker that holds the run: the confirmed interview answers in its body, the adoption plan as its body on the adoption path, and one sub-issue per stage on the adoption path or per phase on the greenfield path. Each sub-issue closes with a comment that states its completion, its body changes only by approved amendment, and the comment that closes the spec is the final report, written only once the Harness is established.
+_Avoid_: Harness plan, bootstrap plan
+
+**Process record**:
+A record of how a Harness was established rather than of the project: the Establishment spec and its sub-issues, and what a run reports about the skill. No process record is versioned in the target repository, and where the maintainer declined a tracker, a run keeps every one in a single disposable folder outside the repository that it removes when it writes the final report. An acceptance run of the skill is the one committed record: it stays under `docs/acceptance-runs/` in the skill's repository, because it is evidence about the skill's text rather than about a project's Harness.
+_Avoid_: Process log, setup documentation
+
 **Interview answers**:
-The file `INTERVIEW-ANSWERS.md` that records the confirmed answers to the domain, stack, or adoption interview so the run can be repeated and reviewed. It is a decision record, not a Guide or current policy.
+The confirmed answers to the domain, stack, or adoption interview, numbered as the interview asks them and recorded in the Establishment spec's body, so the run can be repeated and reviewed. They are a decision record, not a Guide or current policy.
 _Avoid_: Questionnaire, survey responses
 
 **Adoption plan**:
-The staged, prioritized proposal for establishing the Harness in an existing application. The maintainer approves it before anything in the application, its tests, or its tooling changes; the approved plan is recorded as `ADOPTION-PLAN.md`, each stage adds its completion and Gate states to that record, and executing it adopts Gates stage by stage.
+The staged, prioritized proposal for establishing the Harness in an existing application, drafted as the body of the Establishment spec. The maintainer approves it there before anything in the application, its tests, or its tooling changes, and an approved amendment is an edit of that body with a comment that approves it. It is a stage record - the approved stages, their adoption criteria, and their decisions - and executing it adopts Gates stage by stage.
 _Avoid_: Migration plan, rewrite plan
 
 **Adoption criteria**:
@@ -89,7 +97,7 @@ The repeatable, attributable violation that shows a Gate turns the appropriate E
 _Avoid_: Smoke test
 
 **Gate Proof record**:
-The committed file, `GATE-PROOFS.md`, that records each Gate's proof and outcome for a run so the proof can be repeated and its result inspected. It is history about that run, not current certification, and it is not the raw report the run writes.
+The comment that closes the sub-issue of a stage on the adoption path, or of phase 7 on the greenfield path: one row per Gate, recording its proof and outcome for that run so the proof can be repeated and its result inspected. It is history about that run, not current certification, and it is not the raw report the run writes.
 _Avoid_: Proof log, evidence file
 
 **Established Harness**:
