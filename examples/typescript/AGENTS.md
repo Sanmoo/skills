@@ -20,5 +20,3 @@ When a Guide and the code disagree, the code wins and the Guide gets fixed. Nami
 - [docs/guides/coding-standards.md](docs/guides/coding-standards.md): before writing code.
 - [docs/guides/testing-strategy.md](docs/guides/testing-strategy.md): before writing or changing a test or a scenario.
 - [docs/adr/](docs/adr/): before revisiting a structural decision.
-
-[INTERVIEW-ANSWERS.md](INTERVIEW-ANSWERS.md), [GATE-PROOFS.md](GATE-PROOFS.md) and [SKILL-FEEDBACK.md](SKILL-FEEDBACK.md) are records of how this tree was generated and proved, not Guides; they never override the code.

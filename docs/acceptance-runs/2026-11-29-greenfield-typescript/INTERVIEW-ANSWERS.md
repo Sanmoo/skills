@@ -1,8 +1,10 @@
+<!-- Moved out of the TypeScript Stack Example for #31: a run's process records are not versioned in the target repository. Relative links reach the example's files from here. -->
+
 # Interview answers
 
 The fixed answers this example was generated from. They are recorded here so the same tree can be regenerated, and so the decisions can be reviewed without replaying the conversation.
 
-The questions follow [the skill's interview](../../skills/bootstrap-harness/INTERVIEW.md), in the order it asks them. Answers marked **confirmed** were accepted as-is by the user. The 2026-11-29 [acceptance run](SKILL-FEEDBACK.md#the-acceptance-run) reused them, as the maintainer authorized, from this file as it stood at the pinned commit `c31eeea`. Where the current text asks something they do not cover, or where an answer no longer fits it, the run did not invent an answer: it took the most conservative option consistent with the recorded ones and marked it **agent-proposed, needs maintainer confirmation**. Facts the run looked up or measured, which the interview leaves to the agent, are marked **agent-verified**.
+The questions follow [the skill's interview](../../../skills/bootstrap-harness/INTERVIEW.md), in the order it asks them. Answers marked **confirmed** were accepted as-is by the user. The 2026-11-29 [acceptance run](SKILL-FEEDBACK.md#the-acceptance-run) reused them, as the maintainer authorized, from this file as it stood at the pinned commit `c31eeea`. Where the current text asks something they do not cover, or where an answer no longer fits it, the run did not invent an answer: it took the most conservative option consistent with the recorded ones and marked it **agent-proposed, needs maintainer confirmation**. Facts the run looked up or measured, which the interview leaves to the agent, are marked **agent-verified**.
 
 ## Domain
 
@@ -39,12 +41,12 @@ Modular monolith, one module per bounded context. No ADR needed; this is the def
 
 **Q6 - Language**: Which terms does each context own?
 
-Written to [GLOSSARY.md](GLOSSARY.md) as they resolved. Sharpening applied during the interview: "book" (the work) was separated from "copy" (one physical unit); "checkout" and "rental" were rejected in favour of "loan"; "user" and "patron" were rejected in favour of "borrower"; "inventory" was rejected in favour of "catalog".
+Written to [GLOSSARY.md](../../../examples/typescript/GLOSSARY.md) as they resolved. Sharpening applied during the interview: "book" (the work) was separated from "copy" (one physical unit); "checkout" and "rental" were rejected in favour of "loan"; "user" and "patron" were rejected in favour of "borrower"; "inventory" was rejected in favour of "catalog".
 **Confirmed.**
 
 **Q7 - Scenario language**: Which language does the business reviewer read the business scenarios in?
 
-English, the language the interview and [GLOSSARY.md](GLOSSARY.md) are written in, so the same reviewer validates both without a translation. The scenarios use the glossary's terms rather than introducing a competing model. **Confirmed.**
+English, the language the interview and [GLOSSARY.md](../../../examples/typescript/GLOSSARY.md) are written in, so the same reviewer validates both without a translation. The scenarios use the glossary's terms rather than introducing a competing model. **Confirmed.**
 
 **Q8 - Initial business scenarios**: Which business journeys must the initial portfolio cover?
 
@@ -53,7 +55,7 @@ Two, whose meaning the user approved before any step definition was written:
 1. **Loan and Return** - given a Book registered in the Catalog, when a Borrower takes it on Loan, the Loan can be consulted; when its Return is recorded, a later consultation shows the Loan has been returned.
 2. **Book absent from the Catalog** - when a Borrower tries to take a Book on Loan that is not in the Catalog, the Loan request is refused because the Book was not found.
 
-The executable wording is in [features/library_lending.feature](features/library_lending.feature); together the journeys reach Catalog and Lending. **Confirmed.**
+The executable wording is in [features/library_lending.feature](../../../examples/typescript/features/library_lending.feature); together the journeys reach Catalog and Lending. **Confirmed.**
 
 ## Stack
 
@@ -61,7 +63,7 @@ The executable wording is in [features/library_lending.feature](features/library
 
 **Q2 - Deliverable and outermost edge**: HTTP service; the e2e scenarios drive the built service as a separate process over HTTP on the port it reports. **Confirmed.**
 
-**Q3 - Infrastructure per context**: one Postgres 17.2 per context run in an ephemeral container by the integration and e2e tests; Lending owns the `lending` schema, Catalog owns the `catalog` schema. One instance is enough at this size; see [ADR 0001](docs/adr/0001-schema-per-context.md). **Confirmed.**
+**Q3 - Infrastructure per context**: one Postgres 17.2 per context run in an ephemeral container by the integration and e2e tests; Lending owns the `lending` schema, Catalog owns the `catalog` schema. One instance is enough at this size; see [ADR 0001](../../../examples/typescript/docs/adr/0001-schema-per-context.md). **Confirmed.**
 
 **Q4 - One tool per Gate Contract**:
 
@@ -110,4 +112,4 @@ The executable wording is in [features/library_lending.feature](features/library
 
 ## Gate Proofs
 
-Every Gate - all fourteen Contracts - is proved after wiring, one at a time, by introducing the violation the Gate Contract names. The proofs are defined in [scripts/gate-proofs.mjs](scripts/gate-proofs.mjs) and their outcomes are recorded in [GATE-PROOFS.md](GATE-PROOFS.md).
+Every Gate - all fourteen Contracts - is proved after wiring, one at a time, by introducing the violation the Gate Contract names. The proofs are defined in [scripts/gate-proofs.mjs](../../../examples/typescript/scripts/gate-proofs.mjs) and their outcomes are recorded in [GATE-PROOFS.md](GATE-PROOFS.md).

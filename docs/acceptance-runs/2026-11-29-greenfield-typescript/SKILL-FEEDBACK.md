@@ -1,3 +1,5 @@
+<!-- Moved out of the TypeScript Stack Example for #31: a run's process records are not versioned in the target repository. Relative links reach the example's files from here. -->
+
 # What the run exposed in the skill
 
 This tree is the result of the greenfield acceptance run of `bootstrap-harness` that [#27](https://github.com/Sanmoo/skills/issues/27) asked for, after the adoption run of [#24](https://github.com/Sanmoo/skills/issues/24) changed Gate Contract obligations. Its gaps are listed below with the skill-text fix each one proposes; the fixes are made in a separate commit after this record, so the run's evidence stays tied to the text it followed. The previous greenfield run, on 2026-11-20, kept its own record in this file; git history holds it.
@@ -12,10 +14,10 @@ This tree is the result of the greenfield acceptance run of `bootstrap-harness` 
 
   The maintainer confirmed both after the run, on 2026-11-29: the weekly cadence stands, and the hook is installed.
 
-- **What the session did.** It deleted `examples/typescript/` and regenerated it from an empty directory, following the greenfield path of [SKILL.md](../../skills/bootstrap-harness/SKILL.md) from phase 1 (selecting the path) to the final report. It did not consult the old example's code while generating. It reused two parts of the old tree that are interview answers rather than code: the glossary (the answer to domain Q6) and the approved scenario wording (domain Q8). It also saw the old CI workflows, which live at the repository root. The old tree was read only afterwards, to diff against.
+- **What the session did.** It deleted `examples/typescript/` and regenerated it from an empty directory, following the greenfield path of [SKILL.md](../../../skills/bootstrap-harness/SKILL.md) from phase 1 (selecting the path) to the final report. It did not consult the old example's code while generating. It reused two parts of the old tree that are interview answers rather than code: the glossary (the answer to domain Q6) and the approved scenario wording (domain Q8). It also saw the old CI workflows, which live at the repository root. The old tree was read only afterwards, to diff against.
 - **Outcome.** The run reached the final report. All fourteen Gates are adopted, each with a Gate Proof red because of its own Gate, recorded in [GATE-PROOFS.md](GATE-PROOFS.md) at `f225d85`. The other evidence, run on the tree at `f0bb299`:
-  - the [rehearsal](scripts/rehearse-validation.mjs) of both modes passed all five scenarios;
-  - the [E2E executor verification](scripts/verify-e2e-executor.mjs) passed all six cases;
+  - the [rehearsal](../../../examples/typescript/scripts/rehearse-validation.mjs) of both modes passed all five scenarios;
+  - the [E2E executor verification](../../../examples/typescript/scripts/verify-e2e-executor.mjs) passed all six cases;
   - `make check MODE=integral` was green: the whole-codebase mutation scored 88.10% overall and 97.98% in core over 311 mutants;
   - `make check-fast` was green.
 
@@ -41,7 +43,7 @@ The skill already stated these rules; the run broke them and corrected itself in
 
 ## Not reproduced, deliberately
 
-- **The old tree's `gate-proofs` workflow.** The skill asks for the proofs to be executable and kept out of both Entry Points, not for a workflow that runs them; [scripts/gate-proofs.mjs](scripts/gate-proofs.mjs) is the executable proof file.
+- **The old tree's `gate-proofs` workflow.** The skill asks for the proofs to be executable and kept out of both Entry Points, not for a workflow that runs them; [scripts/gate-proofs.mjs](../../../examples/typescript/scripts/gate-proofs.mjs) is the executable proof file.
 - **The old tree's script layout.** This tree has its own: the same rules, from the current text, in different files. The diff against the old tree surfaced no rule that the old example carried and the current text omits.
 
 ## Environment notes (not skill defects)

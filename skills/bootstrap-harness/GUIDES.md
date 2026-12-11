@@ -30,13 +30,17 @@ An adopted Harness ends with the same inventory as a greenfield one. The differe
 
 An existing application also carries legacy debt. That debt is recorded as tolerated findings in each Gate's tolerance policy, never a parallel document; a stage records them there as part of its reviewed change, and a Guide points at that config instead of listing them.
 
-`ADOPTION-PLAN.md` is a stage record, not a Guide, and is not part of this inventory. It is written after approval, before the first change, when the approved plan is recorded for execution, and holds the approved stages, their adoption criteria, and their decisions. Each stage adds its completion and Gate states to that record; once a stage is executed, the code and its config are the current truth, so the plan must not become a second source of thresholds, tool versions, or commands. The proofs and outcomes themselves live in the project's Gate Proof record, `GATE-PROOFS.md`, which the plan points at instead of copying. The plan names the tolerated findings at approval and records any approved amendment; it does not become the tolerance policy, and editing it outside that approval never adds, removes, or revalues one.
+A plan, its stages, and their completion records are not Guides and are not part of this inventory. They live in the Establishment spec, as the section below states.
 
 ### Records and reports that are not Guides
 
-`INTERVIEW-ANSWERS.md` records the confirmed interview answers so the run can be repeated. `GATE-PROOFS.md` is the Gate Proof record: each Gate's proof and outcome for a run. Neither is a Guide or a source of current policy; they are a decision record and run history. The raw report a run writes is uncommitted output; the Gate Proof record holds the row per Gate that ties the proof to its run. `ADOPTION-PLAN.md` is the stage record above. They live at the repository root beside the Guides but are not part of the inventory, and changing one never changes a rule the code enforces. The tolerance policy is not a record at all: it is Gate configuration and part of the code, so it lives in the Gate's config and changes only by a reviewed change.
+No process record is a file in the target repository. The confirmed interview answers, the inventory's evidence, the plan in force, each stage's completion and Gate states, the Gate Proof record, and the final report live in the Establishment spec in the target repository's issue tracker; a run's feedback about this skill goes to an issue in `Sanmoo/skills`. They are decision and run history, not Guides or sources of current policy, and changing one never changes a rule the code enforces.
 
-The final report is a message to the maintainer, not a Guide. It states every Gate's state, the evidence or blocker, and whether the Harness is established; it does not become a durable document alongside the inventory. What must outlive the session is the executable Gate configuration and proof file, plus the Gate Proof record that ties each proof to its outcome; the report never restates current policy.
+A record points at the Harness, and the Harness never points back. No Guide, `AGENTS.md`, Gate config, tolerance policy, or selection policy cites a process record or an issue, so retiring the process breaks nothing a newcomer reads; the provenance of a change to the Harness is the reviewed change that made it. An ADR is the exception: it may link the issue that motivated it, provided it explains itself without the link. A reason that must outlive the run belongs in the repository: an ADR when the choice meets the three ADR criteria, otherwise a short comment beside the config it explains.
+
+The tolerance policy is not a record at all: it is Gate configuration and part of the code, so it lives in the Gate's config and changes only by a reviewed change.
+
+What outlives a run is the executable Gate configuration, the executable proof file that reproduces each Gate Proof, and the modes' rehearsal script, because they re-run the proofs. The final report is a message to the maintainer, written as the comment that closes the Establishment spec: it states every Gate's state, the evidence or blocker, and whether the Harness is established, and it becomes no durable document beside the inventory.
 
 ## Inventory
 
@@ -76,4 +80,4 @@ Written during the domain interview, in the format given in [INTERVIEW.md](INTER
 
 One file per decision, numbered `0001-<slug>.md`, `0002-<slug>.md`, and so on. Each file holds a short title and one to three sentences of context, decision, and reason; add considered options only when the rejected alternatives are worth remembering. Write an ADR only when a decision is hard to reverse, surprising without context, and the result of a real trade-off. At bootstrap, the usual candidates are a shape other than a modular monolith, a missing type checker, and a threshold departure that meets all three criteria.
 
-An accepted ADR stays as written. When a decision changes, write a new ADR and mark the old one `Superseded by ADR-NNNN`.
+An accepted ADR stays as written. When a decision changes, write a new ADR and mark the old one `Superseded by ADR-NNNN`, or `Partially superseded by ADR-NNNN: <what changes>` when only part of it changes.
