@@ -2,6 +2,8 @@
 
 Partially superseded by [ADR 0008](0008-in-process-e2e-as-a-contract-variant.md): a regression e2e portfolio meets its Gate Contract by the built artifact at its outermost edge or by the In-process E2E variant the project records in an ADR.
 
+Partially superseded by the Gate Contracts' [Execution modes](../../skills/bootstrap-harness/GATE-CONTRACTS.md#execution-modes): a check whose reduced scope costs more than the project's validation budget, measured, may run periodically too, with that measurement in the selection policy and the decision in the target project's ADR.
+
 We will extend `bootstrap-harness` with an existing-application path alongside its greenfield path, sharing the Gate Contracts rather than maintaining a second skill. Existing applications need protection for their next changes without first paying for a rewrite, complete debt removal, or an exhaustive investigation of business correctness. The decisions and implementation scope are captured in [issue #2](https://github.com/Sanmoo/skills/issues/2); this ADR records the accepted direction, not a claim that the skill already implements it.
 
 The default regression contract is observed behavior. Adoption preserves useful tooling and architecture, and does not automatically change the application to fit the greenfield model. Only exceptionally strong evidence of an obvious error warrants a localized human decision; adoption is not a functional audit. Existing debt may be explicitly tolerated, but new or aggravated violations must fail, and accepted improvements tighten tolerance through reviewed changes. Counting findings alone is insufficient because replacing an old violation with a new one is still regression.
