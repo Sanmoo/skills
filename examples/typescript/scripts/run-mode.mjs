@@ -10,16 +10,16 @@
 //             validation by change to read
 //
 // Exit 0 green, 1 a check failed or a periodic failure covers the change,
-// 3 inconclusive. reports/validation.json is the machine-readable result.
+// 3 inconclusive. The records' paths are the ones lib.mjs owns.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { changedPaths } from "./changes.mjs";
 import { runners } from "./gates.mjs";
 import { readGraph } from "./graph.mjs";
-import { git, policyVersion, projectFiles, readJson } from "./lib.mjs";
+import { git, policyVersion, projectFiles, RECORDS, readJson } from "./lib.mjs";
 import { select } from "./selection.mjs";
 
-const RESULT = "reports/validation.json";
-const INTEGRAL = "reports/integral-status.json";
+const RESULT = RECORDS.validation;
+const INTEGRAL = RECORDS.integralStatus;
 
 function readIntegralStatus() {
   try {

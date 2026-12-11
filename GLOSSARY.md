@@ -121,7 +121,7 @@ The full Entry Point's mode for a change: it selects deterministically, through 
 _Avoid_: Incremental validation, affected-only validation
 
 **Integral validation**:
-The full Entry Point's mode that runs every Gate over its whole input, including the checks versioned policy assigns to periodic execution. It runs under the approved cadence, and its failures stay visible to the changes they cover.
+The full Entry Point's mode that runs every Gate over its whole input, including the checks versioned policy assigns to periodic execution. It runs under the approved cadence, and its failures stay visible to the changes they cover. A Gate Proof of a Gate whose checks are all periodic runs the full Entry Point in this mode, with the declaration the [Gate Proof rules](skills/bootstrap-harness/GATE-CONTRACTS.md#rules-for-every-gate-proof) define narrowing what that Gate analyzes; that run is a proof, and it claims nothing about the whole input.
 _Avoid_: Full scan, complete verification
 
 **Selection policy**:

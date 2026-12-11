@@ -12,10 +12,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { changedPaths } from "./changes.mjs";
-import { projectFiles, readJson } from "./lib.mjs";
+import { projectFiles, RECORDS, readJson } from "./lib.mjs";
 
 const REPORT = "reports/mutation/mutation.json";
-const SCOPE = "reports/mutation/scope.json";
+const SCOPE = RECORDS.mutationScope;
 
 const DETECTED = new Set(["Killed", "Timeout"]);
 const UNDETECTED = new Set(["Survived", "NoCoverage"]);
