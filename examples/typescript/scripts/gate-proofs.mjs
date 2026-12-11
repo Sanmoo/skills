@@ -1,11 +1,15 @@
 // The Gate Proofs: one deliberate violation per Gate, applied to the clean
 // tree one at a time, with the Entry Point of the Gate's tier run on it - the
-// fast one, or the full one in its validation-by-change mode. A proof counts
-// only when the Entry Point's own report shows that exactly one check failed,
-// that it is the Gate under proof, that its analysis completed, and, for a
-// declared scope, that it analyzed exactly the declared files. Every
-// violation is restored, even after a failure. This file is outside both
-// Entry Points.
+// fast one, or the full one in its validation-by-change mode. Each proof first
+// runs that same Entry Point, in the same mode and with the same declared
+// scope, over the tree without the violation: a red or inconclusive baseline
+// stops it, is recorded as baseline red with the failing Gate, and is no proof
+// outcome. A proof counts only when the Entry Point's own report shows that
+// every red check belongs to the Gate under proof, that its analysis
+// completed, and, for a declared scope, that it analyzed exactly the declared
+// files. Every violation is restored, even after a failure, and the record of
+// the last integral result is left as the machine held it. This file is
+// outside both Entry Points.
 //
 // Usage: node scripts/gate-proofs.mjs [gate name...]
 // The raw report goes to reports/gate-proofs.json, which is not committed.
@@ -221,16 +225,22 @@ export function attribute(proof, validation, scopeRecord) {
     return { proved: false, reason: `the outcome was ${validation.outcome}` };
   const red = validation.checks.filter((c) => c.status === "failed" || c.status === "error");
   if (red.length === 0) return { proved: false, reason: "no check failed" };
-  if (red.length > 1)
-    return { proved: false, reason: `several checks failed: ${red.map((c) => c.gate).join(", ")}` };
-  const [failing] = red;
-  if (failing.gate !== proof.gate)
-    return { proved: false, reason: `${failing.gate} failed instead`, failingGate: failing.gate };
-  if (failing.status !== "failed") {
+  // Every red check must belong to the Gate under proof: a check that twins
+  // another Gate, or that Gate's own failure, leaves the red unattributable.
+  const outside = red.filter((c) => c.gate !== proof.gate);
+  if (outside.length > 0) {
     return {
       proved: false,
-      reason: `${failing.gate} did not complete its analysis`,
-      failingGate: failing.gate,
+      reason: `red outside the Gate under proof: ${gateNames(outside)}`,
+      failingGate: outside[0].gate,
+    };
+  }
+  const incomplete = red.filter((c) => c.status !== "failed");
+  if (incomplete.length > 0) {
+    return {
+      proved: false,
+      reason: `${gateNames(incomplete)} did not complete its analysis`,
+      failingGate: incomplete[0].gate,
     };
   }
   if (proof.declared !== undefined) {
@@ -247,7 +257,26 @@ export function attribute(proof, validation, scopeRecord) {
       };
     }
   }
-  return { proved: true, failingGate: failing.gate };
+  return { proved: true, failingGate: proof.gate };
+}
+
+const gateNames = (checks) => [...new Set(checks.map((c) => c.gate))].join(", ");
+
+// A proof needs a green baseline: the same Entry Point, in the same mode and
+// with the same declared scope, over the tree without the violation. A red or
+// inconclusive baseline is recorded, with the failing Gate, and is no proof
+// outcome: the Gate stays pending.
+export function attributeBaseline(validation) {
+  if (validation === undefined) return { green: false, reason: "the baseline wrote no report" };
+  if (validation.outcome === "inconclusive")
+    return { green: false, reason: "the baseline was inconclusive" };
+  if (validation.outcome === "green") return { green: true };
+  const [failing] = validation.checks.filter((c) => c.status === "failed" || c.status === "error");
+  return {
+    green: false,
+    reason: `baseline red${failing === undefined ? " without a failing check" : ` because of ${failing.gate}`}`,
+    failingGate: failing?.gate,
+  };
 }
 
 const readReport = (file) => {
@@ -257,6 +286,35 @@ const readReport = (file) => {
     return undefined;
   }
 };
+
+const readIfPresent = (file) => {
+  try {
+    return readFileSync(file);
+  } catch {
+    return undefined;
+  }
+};
+
+// The record of the last integral result, which validation by change reads
+// afterwards, and the reports one run writes. Nothing a proof writes there
+// reaches another proof or ordinary validation.
+const INTEGRAL_RECORD = "reports/integral-status.json";
+const RUN_RECORDS = ["reports/validation.json", "reports/mutation/scope.json"];
+
+// Takes the record of the last integral result out of reach for the length of
+// one proof and puts back exactly what the machine held. Each proof starts from
+// the record its baseline left, never an earlier proof's, and no proof
+// publishes its own violating result as the last integral result.
+export function holdIntegralRecord(file = INTEGRAL_RECORD) {
+  const held = readIfPresent(file);
+  rmSync(file, { force: true });
+  return {
+    restore() {
+      if (held === undefined) rmSync(file, { force: true });
+      else writeFileSync(file, held);
+    },
+  };
+}
 
 async function apply(edits) {
   const originals = [];
@@ -291,32 +349,72 @@ function restore(originals) {
   }
 }
 
+const scopeOf = (proof, scopeRecord) =>
+  proof.declared === undefined ? undefined : (scopeRecord?.analyzed ?? "unavailable");
+
+// Runs the Entry Point of the Gate's tier over whatever tree is on disk, in the
+// mode and with the declared scope the proof uses, and returns its reports.
+function runEntryPoint(proof) {
+  for (const file of RUN_RECORDS) rmSync(file, { force: true });
+  const env = { ...process.env };
+  delete env.MUTATION_SCOPE;
+  if (proof.declared !== undefined) env.MUTATION_SCOPE = proof.declared.join(",");
+  const target = proof.tier === "fast" ? "check-fast" : "check";
+  const run = spawnSync("make", [target, "MODE=change"], { stdio: "inherit", env });
+  return {
+    exitStatus: run.status,
+    validation: readReport("reports/validation.json"),
+    scopeRecord: readReport("reports/mutation/scope.json"),
+  };
+}
+
 async function prove(proof) {
-  const originals = await apply(proof.edits);
+  const integral = holdIntegralRecord();
   try {
-    rmSync("reports/validation.json", { force: true });
-    rmSync("reports/mutation/scope.json", { force: true });
-    const env = { ...process.env };
-    delete env.MUTATION_SCOPE;
-    if (proof.declared !== undefined) env.MUTATION_SCOPE = proof.declared.join(",");
-    const target = proof.tier === "fast" ? "check-fast" : "check";
-    const run = spawnSync("make", [target, "MODE=change"], { stdio: "inherit", env });
-    const validation = readReport("reports/validation.json");
-    const scopeRecord = readReport("reports/mutation/scope.json");
-    return {
+    const recorded = {
       gate: proof.gate,
       tier: proof.tier,
+      mode: proof.tier === "fast" ? "fast" : "change",
       entryPoint: proof.tier === "fast" ? "make check-fast" : "make check",
       violation: proof.violation,
-      exitStatus: run.status,
       declared: proof.declared,
-      analyzed: proof.declared === undefined ? undefined : (scopeRecord?.analyzed ?? "unavailable"),
-      ...attribute(proof, validation, scopeRecord),
     };
+    const baseline = runEntryPoint(proof);
+    const green = attributeBaseline(baseline.validation);
+    if (!green.green) {
+      return {
+        ...recorded,
+        exitStatus: baseline.exitStatus,
+        analyzed: scopeOf(proof, baseline.scopeRecord),
+        proved: false,
+        baselineRed: true,
+        failingGate: green.failingGate,
+        reason: green.reason,
+      };
+    }
+    const originals = await apply(proof.edits);
+    try {
+      const red = runEntryPoint(proof);
+      return {
+        ...recorded,
+        exitStatus: red.exitStatus,
+        analyzed: scopeOf(proof, red.scopeRecord),
+        ...attribute(proof, red.validation, red.scopeRecord),
+      };
+    } finally {
+      restore(originals);
+    }
   } finally {
-    restore(originals);
+    integral.restore();
   }
 }
+
+const verdictOf = (result) => {
+  if (result.proved) return "red because of the Gate";
+  if (result.baselineRed)
+    return `BASELINE RED (${result.reason}); not proved, the Gate stays pending`;
+  return `NOT PROVED (${result.reason})`;
+};
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const dirty = git(["status", "--porcelain", "--", "."]).out;
@@ -330,10 +428,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   for (const proof of selected) {
     console.log(`\n######## Gate Proof: ${proof.gate} - ${proof.violation}`);
     results.push(await prove(proof));
-    const last = results.at(-1);
-    console.log(
-      `######## ${proof.gate}: ${last.proved ? "red because of the Gate" : `NOT PROVED (${last.reason})`}`,
-    );
+    console.log(`######## ${proof.gate}: ${verdictOf(results.at(-1))}`);
   }
   const commit = git(["rev-parse", "HEAD"]).out;
   mkdirSync("reports", { recursive: true });
@@ -347,9 +442,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(2);
   }
   console.log("\nGate Proofs:");
-  for (const r of results)
-    console.log(
-      `  ${r.proved ? "✔" : "✘"} ${r.gate}: ${r.proved ? "red because of the Gate" : r.reason}`,
-    );
+  for (const r of results) console.log(`  ${r.proved ? "✔" : "✘"} ${r.gate}: ${verdictOf(r)}`);
   process.exit(results.every((r) => r.proved) ? 0 : 1);
 }
