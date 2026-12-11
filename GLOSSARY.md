@@ -133,7 +133,7 @@ The time the maintainer approves for validating one change, recorded in the sele
 _Avoid_: Time limit, CI timeout
 
 **Periodic check**:
-A check that versioned policy assigns to integral validation rather than to every change, because no reliable reduced scope exists for it. Validation by change omits it and reports it, and the policy states the protection it gives between its executions and the residual risk in between.
+A check that versioned policy assigns to integral validation rather than to every change, because no reliable reduced scope exists for it, or because the reduced scope it has costs more than the validation budget once measured. Validation by change omits it and reports it with its last integral result, and the policy states the protection it gives between its executions and the residual risk in between.
 _Avoid_: Nightly job, slow check
 
 **Inconclusive result**:
