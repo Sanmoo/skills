@@ -34,7 +34,7 @@ The executable Gate Proof file and the modes' rehearsal script stay versioned: t
 
 ## Measurements on a disposable copy
 
-Two steps take a measurement by running the project's own tools and tests on a disposable copy of it: A2 runs the proposed tools and the regression suite there, so the plan can name the findings each Gate would tolerate, and phase 5 measures the whole-codebase mutation cost there, so the maintainer can confirm or revise the periodic cadence against it. A measurement repeats the suite the project already runs, so it can exhaust resources the machine shares with other work: a test stopped mid-run never reaches its cleanup, and even a suite that removes its temporary directories leaves them behind when a mutant is killed.
+Two steps take a measurement on a disposable copy of the project: A2's proposed tools and regression suite, and phase 5's whole-codebase mutation cost. A measurement repeats the suite the project already runs, so it can exhaust resources the machine shares with other work: a test stopped mid-run never reaches its cleanup, and even a suite that removes its temporary directories leaves them behind when a mutant is killed.
 
 - **One private directory.** The measurement creates a directory for its run and points `TMPDIR` and the tools' cache directories at it.
 - **Removed at the end.** It removes that directory when the run ends, whether the run passed, failed, or was stopped.
