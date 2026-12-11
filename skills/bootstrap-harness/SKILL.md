@@ -46,7 +46,7 @@ Run the domain interview in [INTERVIEW.md](INTERVIEW.md), section _Domain_, and 
 
 Read [GATE-CONTRACTS.md](GATE-CONTRACTS.md), then run the stack interview in [INTERVIEW.md](INTERVIEW.md), section _Stack_. Add the confirmed answers to the Establishment spec's body, including the tool and version chosen for every Gate.
 
-**Done when** the user has confirmed the language and runtime, the deliverable type and its outermost edge, the infrastructure of each context, one pinned tool for every Gate Contract including the executor that runs the Gherkin scenarios, the Entry Point mechanism, the CI provider, and any threshold that departs from the defaults, and the stack answers are recorded in the Establishment spec's body.
+**Done when** the user has confirmed the language and runtime, the deliverable type and its outermost edge, the infrastructure of each context, one pinned tool for every Gate Contract including the executor that runs the Gherkin scenarios, the Entry Point mechanism, the CI provider, how a change reaches the base branch, which ref integral validation checks and how that ref is kept current, and any threshold that departs from the defaults, and the stack answers are recorded in the Establishment spec's body.
 
 ### 4. Build the Walking Skeleton
 
@@ -62,7 +62,7 @@ The e2e level starts from the scenarios the domain interview approved. Write the
 
 ### 5. Wire the Gates
 
-Implement every Gate in [GATE-CONTRACTS.md](GATE-CONTRACTS.md) with the tools confirmed in phase 3, versions pinned and thresholds in versioned config. Expose them through the two Entry Points: the fast one runs the Gates marked fast, and the full one has the two [modes](GATE-CONTRACTS.md#execution-modes), validation by change and integral validation. Make CI call the full Entry Point in its change mode and nothing else, make the pre-commit hook call the fast one, and make the approved cadence call integral validation. Make the CI checkout give each Gate what it measures: the history a history scan covers, and a base branch the changed-set comparison can resolve.
+Implement every Gate in [GATE-CONTRACTS.md](GATE-CONTRACTS.md) with the tools confirmed in phase 3, versions pinned and thresholds in versioned config. Expose them through the two Entry Points: the fast one runs the Gates marked fast, and the full one has the two [modes](GATE-CONTRACTS.md#execution-modes), validation by change and integral validation. Make CI call the full Entry Point in its change mode and nothing else, make the pre-commit hook call the fast one, and make the approved cadence call integral validation on the ref the stack interview recorded, kept current as that answer states. Make the CI checkout give each Gate what it measures: the history a history scan covers, and a base branch the changed-set comparison can resolve.
 
 Put the [selection policy](GATE-CONTRACTS.md#execution-modes) in versioned code: every check with its tier, the changes that make it apply, the scope it verifies, its cadence, and its estimated cost, plus the validation budget agreed in the interview. Selection must include the files that depend on a change, and must widen on a shared configuration or dependency change and on any impact it cannot establish; required validation wider than the budget exits non-zero and inconclusive without starting an expensive check. Report executed checks and their scopes, non-applicable checks, periodic checks with their last integral result, failures and inconclusive outcomes distinctly.
 
