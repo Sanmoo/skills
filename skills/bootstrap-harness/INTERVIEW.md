@@ -86,7 +86,7 @@ Settle these decisions:
 6. **Entry Point mechanism.** The task runner native to the ecosystem, or `make` when there is none. The full and fast Entry Points are two named commands of that mechanism, and the full one has the two [modes](GATE-CONTRACTS.md#execution-modes): validation by change, and integral validation. Name the versioned file that holds the selection policy; do not turn either mode into a catalogue of per-check commands in the Guides. Settle how the pre-commit hook that calls the fast Entry Point is versioned and who installs it: installing one changes local git configuration, and in a project that is a subdirectory of a larger repository it runs on every commit to that repository.
 7. **CI provider.** Any provider works, since its job is to call the full Entry Point for a change and integral validation on the approved cadence, on a checkout able to run every Gate as written; [SKILL.md](SKILL.md) phase 5 states what that checkout must provide.
 
-8. **Integration mode.** How does a change reach the base branch: a local fast-forward, a reviewed pull request, a merge on the hosting service, or more than one of them?
+8. **Integration route.** How does a change reach the base branch: a local fast-forward, a reviewed pull request, a merge on the hosting service, or more than one of them?
 
    Recommended: the route the repository already enforces. A protected base branch that rejects a direct push lands every change through a reviewed pull request, and recording that here keeps the next run from rediscovering it. Record the route with the CI choice.
 
