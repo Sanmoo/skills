@@ -96,8 +96,12 @@ _Avoid_: Gate status, gate maturity
 The repeatable, attributable violation that shows a Gate turns the appropriate Entry Point red. It is required before that Gate counts as adopted, and its violation lies outside any tolerated finding the Gate's adoption criteria accept (the greenfield path accepts none).
 _Avoid_: Smoke test
 
+**Counter-proof**:
+A deliberate violation the Gate Proof attribution must refuse, run like a Gate Proof and outside both Entry Points; it fails if the attribution records a proof.
+_Avoid_: False proof, Negative test
+
 **Gate Proof record**:
-The comment that closes the sub-issue of a stage on the adoption path, or of phase 7 on the greenfield path: one row per Gate, recording its proof and outcome for that run so the proof can be repeated and its result inspected. It is history about that run, not current certification, and it is not the raw report the run writes.
+The comment that closes the sub-issue of a stage on the adoption path, or of phase 7 on the greenfield path: one row per Gate, recording its proof and outcome for that run so the proof can be repeated and its result inspected, together with any counter-proofs that run exercised and the outcome of the E2E executor's verification. It is history about that run, not current certification, and it is not the raw report the run writes.
 _Avoid_: Proof log, evidence file
 
 **In-process E2E**:
