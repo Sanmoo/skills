@@ -100,6 +100,10 @@ _Avoid_: Smoke test
 The comment that closes the sub-issue of a stage on the adoption path, or of phase 7 on the greenfield path: one row per Gate, recording its proof and outcome for that run so the proof can be repeated and its result inspected. It is history about that run, not current certification, and it is not the raw report the run writes.
 _Avoid_: Proof log, evidence file
 
+**In-process E2E**:
+The E2E tests Gate Contract's variant in which the scenarios drive the deliverable in the test's own process instead of the built artifact through its outermost edge. A maintainer approves it, and an ADR in the project records the departure and its residual risks.
+_Avoid_: Behavioral tests, component tests, E2E (behavioral)
+
 **Established Harness**:
 The state in which every Gate in the Gate Floor is adopted: each runs under its approved scope and cadence (the day-zero defaults on the greenfield path, the adoption criteria on the adoption path), enforces its Contract under those criteria, and its Gate Proof turns the appropriate Entry Point red because of it. Tolerated findings the adoption criteria accept do not prevent establishment.
 _Avoid_: Complete harness, certified harness

@@ -46,7 +46,7 @@ A run can be green while its Gate remains pending: green is a result, not a stat
 
 ## Adoption criteria
 
-Adoption criteria are the approved scope, cadence, and specific tolerated findings the maintainer accepts for a Gate. They specialize how its Contract applies to this application - which code or contexts a Gate covers, within the limits the Scope rule declares, when it runs, and which present findings it tolerates - and never relax the Contract's intent or replace its acceptance criteria. A Gate that does not run under the approved criteria, or that passes vacuously, remains pending.
+Adoption criteria are the approved scope, cadence, and specific tolerated findings the maintainer accepts for a Gate. They specialize how its Contract applies to this application - which code or contexts a Gate covers, within the limits the Scope rule declares, when it runs, and which present findings it tolerates - and never relax the Contract's intent or replace its acceptance criteria. A Gate that does not run under the approved criteria, or that passes vacuously, remains pending. A Contract that states a variant, as the [E2E tests Contract](#e2e-tests) does, is met by either route: taking one satisfies the Contract and relaxes none of its criteria.
 
 An existing tool or check that satisfies its Contract under those criteria is retained. A replacement is proposed with its reason, compatibility cost, and migration work, and made only after the maintainer approves it.
 
@@ -134,7 +134,7 @@ A Harness is established when every Gate in the Gate Floor is adopted. Establish
 ## E2E tests
 
 - **Intent**: prove the deliverable works as shipped, through scenarios a business reviewer can read and validate. The Gate proves the deliverable behaves as the scenarios say; a failing scenario makes the Entry Point exit non-zero, while whether the scenarios say the right thing is a human judgment that no parser, linter, or passing run establishes.
-- **Passes when**: every e2e scenario passes, and the level meets every criterion the Gate runs below:
+- **Passes when**: every e2e scenario passes, and the level meets every criterion the Gate runs below - or, under the [In-process E2E variant](#in-process-e2e), every criterion it keeps, as that section restates them:
   - **Executable Gherkin.** The e2e level is a suite of Gherkin feature files run by the pinned executor.
   - **Outermost edge.** Each scenario drives the deliverable, built as it ships, through its outermost edge. Together the scenarios reach every bounded context.
   - **Built before run.** The Entry Point builds the deliverable before this level runs, so local and CI validation exercise the same artifact.
@@ -146,7 +146,18 @@ A Harness is established when every Gate in the Gate Floor is adopted. Establish
   - the portfolio is a small set of full business journeys, not a copy of the integration test matrix; a journey may traverse behavior already tested below when it adds evidence about the built artifact, the connections between components, and the public edge, and a protocol-specific check that adds no business review stays at the integration level;
   - a green Gate does not stand in for this review.
 - **Tier**: full.
-- **Gate Proof**: break the route or command that reaches one context where the deliverable is composed as it ships, so no lower-level test sees the break first; a route an integration test also drives turns that Gate red instead.
+- **Gate Proof**: break the route or command that reaches one context where the deliverable is composed as it ships, so no lower-level test sees the break first; a route an integration test also drives turns that Gate red instead. Under the [In-process E2E variant](#in-process-e2e) the break goes into production code, in behavior only the scenarios observe.
+
+### In-process E2E
+
+**In-process E2E** is the second route to this Contract: the scenarios drive the deliverable in the test's own process instead of the built artifact through its outermost edge. Some deliverables make that edge expensive or impractical to drive offline - a CLI over several external systems needs fake executables, local servers and a process per scenario - and the maintainer may still want the level for the readable, business-approved scenarios it carries.
+
+- **What it replaces.** Exactly **Outermost edge**, **Built before run**, and **Readiness, not sleep**. Every other obligation of the Contract holds unchanged: the scenarios are still **Executable Gherkin**, still reach every bounded context, keep the Intent and the Tier, and go through the whole Human review, the approval of the scenario set before its step definitions included. **Nothing passes vacuously** keeps its "no scenarios" and "undefined or pending step" cases and drops "an artifact that failed to start", because no artifact starts. The executor checks that [SKILL.md](SKILL.md) phase 5 asks for follow the same rule.
+- **The maintainer chooses it.** On either starting path, with a stated reason recorded, and never by the agent alone; no objective cost threshold has to be proved. The [stack interview](INTERVIEW.md) and the [adoption interview](INTERVIEW.md) keep recommending the outermost edge and offer the variant when the user asks for it or when the research or the inventory shows that driving the built artifact offline is expensive. Choosing the variant is satisfying this Contract, not relaxing it, and it changes no adoption criterion.
+- **An ADR is required in the target repository.** It holds the reason, the criteria the variant replaces, the residual risks - for example build, packaging, argument parsing, and the real environment going unexercised - how each risk is covered or explicitly accepted, and a description of where the scenarios enter the deliverable and what test doubles replace. That description is informational and never a condition of adoption: the variant prescribes nothing about the entry the scenarios use, how the composition is assembled, or where test doubles sit. A smoke scenario over the built artifact is one optional way to cover a risk, never required.
+- **The Gate is adopted.** A Gate that meets the variant, with its ADR and a Gate Proof, is adopted, counts toward the Gate Floor, and can [establish](#establishment) the Harness. The Gate Proof record row and the final report name the variant and point at the ADR, so "adopted" never hides the choice.
+
+[ADR 0008](../../docs/adr/0008-in-process-e2e-as-a-contract-variant.md) holds why this Contract gains a variant instead of enforcing one route.
 
 ## Mutation
 

@@ -80,6 +80,8 @@ Settle these decisions:
    | Frontend | a real browser against the built application |
    | Worker | messages on the real broker, outcomes observed on its outputs |
 
+   Recommended: the outermost edge the table gives for the deliverable, because it proves the artifact as it ships. Offer the [In-process E2E variant](GATE-CONTRACTS.md#in-process-e2e) only when the user asks for it or when your research shows that driving the built artifact offline is expensive - a deliverable whose systems need fake executables, local servers and a process per scenario. The variant drives the scenarios in the test's own process; the Contract states the criteria it replaces and what its ADR must record. The user's approval with a stated reason chooses it, no cost threshold has to be proved, and you never choose it alone.
+
 3. **Infrastructure per context** (database, broker, cache). Integration tests run each one for real, typically in an ephemeral container.
 4. **One tool per Gate Contract.** Research the currently maintained tools for the stack and recommend one per Gate, with its exact version. Verify that each tool can enforce the contract's criteria as stated, including the per-context thresholds for core contexts. The E2E row names the executor for the Gherkin scenarios: Cucumber is one option, not a requirement, and the executor must actually run Gherkin feature files in the language the domain interview confirmed. If it cannot run that language, raise it with the user instead of silently changing the language; verify that it can satisfy every E2E criterion, including failing on a wrong assertion and on each vacuous pass the Contract names. Check that the version you pick for the mutation tool supports the pinned unit and integration test runner; a vulnerability fix to the test runner can otherwise strand the Gate.
 5. **Version pinning.** Language dependencies pinned by the ecosystem's lockfile. Standalone binaries (secret scanners, vulnerability scanners) pinned by a declarative version manager such as mise or asdf. Generate or verify the lockfile with the package manager version CI will use; a lockfile resolver can fail on peer dependencies that the installed package manager handles.
@@ -98,7 +100,7 @@ Settle these decisions, in dependency order:
 
 1. **Deliverable and outermost edge.** Does the inventory's deliverable and outermost edge match the artefact the business and the e2e level must drive?
 
-   Recommended: confirm what the repository actually delivers; the existing outermost edge is the e2e target. A different edge needs a stated reason and a place in the plan.
+   Recommended: confirm what the repository actually delivers; the existing outermost edge is the e2e target. A different edge needs a stated reason and a place in the plan. When the inventory answered that the built deliverable cannot be driven offline cheaply, offer the [In-process E2E variant](GATE-CONTRACTS.md#in-process-e2e) on the same terms: the maintainer's approval with a stated reason, never your own choice, and an ADR in the project that records what the level leaves unproved.
 
 2. **Domain understanding.** Are these the bounded contexts, their kinds, and their language?
 
