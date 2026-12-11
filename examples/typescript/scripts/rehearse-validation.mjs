@@ -16,6 +16,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { disposableCopy } from "./disposable-copy.mjs";
+import { RECORDS } from "./lib.mjs";
 
 const check = (report, id) => report?.checks.find((c) => c.id === id);
 const changeCopy = (label) => {
@@ -34,7 +35,7 @@ const scenarios = {
         // which the change does not touch and which now fails.
         copy.edit("src/lending/domain/loan.ts", "LOAN_PERIOD_DAYS = 21", "LOAN_PERIOD_DAYS = 14");
         const status = copy.run("make", ["check"]);
-        const report = copy.report("reports/validation.json");
+        const report = copy.report(RECORDS.validation);
         const unit = check(report, "unit-tests");
         expect(status !== 0, "the Entry Point exits non-zero");
         expect(
@@ -65,7 +66,7 @@ const scenarios = {
       try {
         copy.edit(".prettierrc.json", '"printWidth": 100', '"printWidth": 100,\n  "semi": true');
         const status = copy.run("make", ["check"]);
-        const report = copy.report("reports/validation.json");
+        const report = copy.report(RECORDS.validation);
         expect(status === 0, "the widened validation is green");
         expect(
           report?.widened.some((r) => r.includes(".prettierrc.json")),
@@ -111,7 +112,7 @@ const scenarios = {
           "// A Book.\nexport interface Book",
         );
         const status = copy.run("make", ["check"]);
-        const report = copy.report("reports/validation.json");
+        const report = copy.report(RECORDS.validation);
         expect(status !== 0, "the Entry Point exits non-zero");
         expect(report?.outcome === "inconclusive", "the outcome is inconclusive");
         expect(
@@ -142,7 +143,7 @@ const scenarios = {
           "// A Book.\nexport interface Book",
         );
         const byChange = copy.run("make", ["check"]);
-        const change = copy.report("reports/validation.json");
+        const change = copy.report(RECORDS.validation);
         expect(byChange === 0, "validation by change is green");
         expect(
           check(change, "mutation-integral")?.status === "periodic",
@@ -153,7 +154,7 @@ const scenarios = {
           "with no integral result yet",
         );
         const integral = copy.run("make", ["check", "MODE=integral"]);
-        const record = copy.report("reports/integral-status.json");
+        const record = copy.report(RECORDS.integralStatus);
         expect(integral === 0, "integral validation is green");
         expect(
           record?.results["mutation-integral"]?.status === "passed",
@@ -162,8 +163,7 @@ const scenarios = {
         const after = copy.run("make", ["check"]);
         expect(after === 0, "validation by change reads the integral result");
         expect(
-          check(copy.report("reports/validation.json"), "mutation-integral")?.lastResult ===
-            "passed",
+          check(copy.report(RECORDS.validation), "mutation-integral")?.lastResult === "passed",
           "and reports the last integral result",
         );
       } finally {
@@ -180,10 +180,10 @@ const scenarios = {
           finishedAt: "fixture",
           results: { "mutation-integral": { status: "failed" } },
         };
-        copy.write("reports/integral-status.json", JSON.stringify(failed));
+        copy.write(RECORDS.integralStatus, JSON.stringify(failed));
         copy.write("docs/note.md", "# A note\n\nIndependent of the source.\n");
         const independent = copy.run("make", ["check"]);
-        const free = copy.report("reports/validation.json");
+        const free = copy.report(RECORDS.validation);
         expect(independent === 0, "a demonstrably independent change proceeds");
         expect(
           check(free, "mutation-integral")?.lastResult === "failed",
@@ -195,7 +195,7 @@ const scenarios = {
           "// A Book.\nexport interface Book",
         );
         const covered = copy.run("make", ["check"]);
-        const blocked = copy.report("reports/validation.json");
+        const blocked = copy.report(RECORDS.validation);
         expect(covered !== 0, "a change in the failed check's scope is not green");
         expect(
           check(blocked, "mutation-integral")?.blocks === true,

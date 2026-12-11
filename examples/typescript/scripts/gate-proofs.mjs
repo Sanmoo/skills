@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { deleteAssertions } from "./delete-assertions.mjs";
-import { git } from "./lib.mjs";
+import { git, RECORDS } from "./lib.mjs";
 
 const replace = (file, from, to) => ({
   file,
@@ -55,6 +55,14 @@ const LODASH = {
 
 const json = (text) => JSON.parse(text);
 const stringify = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+// The Entry Point a proof of each tier runs, and the mode it runs it in. A
+// proof of a Gate whose checks are all periodic would add its tier here.
+const TIERS = {
+  fast: { mode: "fast", target: "check-fast", entryPoint: "make check-fast" },
+  full: { mode: "change", target: "check", entryPoint: "make check" },
+};
+const tierOf = (proof) => TIERS[proof.tier];
 
 export const proofs = [
   {
@@ -217,9 +225,9 @@ export const proofs = [
 // report and, for a declared scope, the Gate's record of what it analyzed.
 export function attribute(proof, validation, scopeRecord) {
   if (validation === undefined) return { proved: false, reason: "the Entry Point wrote no report" };
-  const expectedMode = proof.tier === "fast" ? "fast" : "change";
-  if (validation.mode !== expectedMode) {
-    return { proved: false, reason: `ran the ${validation.mode} mode, not ${expectedMode}` };
+  const { mode } = tierOf(proof);
+  if (validation.mode !== mode) {
+    return { proved: false, reason: `ran the ${validation.mode} mode, not ${mode}` };
   }
   if (validation.outcome !== "failed")
     return { proved: false, reason: `the outcome was ${validation.outcome}` };
@@ -295,17 +303,16 @@ const readIfPresent = (file) => {
   }
 };
 
-// The record of the last integral result, which validation by change reads
-// afterwards, and the reports one run writes. Nothing a proof writes there
-// reaches another proof or ordinary validation.
-const INTEGRAL_RECORD = "reports/integral-status.json";
-const RUN_RECORDS = ["reports/validation.json", "reports/mutation/scope.json"];
+// The records one run writes, and the record of the last integral result that
+// validation by change reads afterwards. lib.mjs owns their paths. Nothing a
+// proof writes there reaches another proof or ordinary validation.
+const RUN_RECORDS = [RECORDS.validation, RECORDS.mutationScope];
 
 // Takes the record of the last integral result out of reach for the length of
 // one proof and puts back exactly what the machine held. Each proof starts from
 // the record its baseline left, never an earlier proof's, and no proof
 // publishes its own violating result as the last integral result.
-export function holdIntegralRecord(file = INTEGRAL_RECORD) {
+export function holdIntegralRecord(file = RECORDS.integralStatus) {
   const held = readIfPresent(file);
   rmSync(file, { force: true });
   return {
@@ -359,23 +366,24 @@ function runEntryPoint(proof) {
   const env = { ...process.env };
   delete env.MUTATION_SCOPE;
   if (proof.declared !== undefined) env.MUTATION_SCOPE = proof.declared.join(",");
-  const target = proof.tier === "fast" ? "check-fast" : "check";
-  const run = spawnSync("make", [target, "MODE=change"], { stdio: "inherit", env });
+  const { mode, target } = tierOf(proof);
+  const run = spawnSync("make", [target, `MODE=${mode}`], { stdio: "inherit", env });
   return {
     exitStatus: run.status,
-    validation: readReport("reports/validation.json"),
-    scopeRecord: readReport("reports/mutation/scope.json"),
+    validation: readReport(RECORDS.validation),
+    scopeRecord: readReport(RECORDS.mutationScope),
   };
 }
 
 async function prove(proof) {
   const integral = holdIntegralRecord();
   try {
+    const { mode, entryPoint } = tierOf(proof);
     const recorded = {
       gate: proof.gate,
       tier: proof.tier,
-      mode: proof.tier === "fast" ? "fast" : "change",
-      entryPoint: proof.tier === "fast" ? "make check-fast" : "make check",
+      mode,
+      entryPoint,
       violation: proof.violation,
       declared: proof.declared,
     };

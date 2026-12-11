@@ -59,6 +59,16 @@ export function matchesAny(file, globs) {
   return globs.some((glob) => globToRegExp(glob).test(file));
 }
 
+// The records a run writes and reads afterwards. One module owns their paths,
+// so the writer of a record and the reader that depends on it cannot drift
+// apart: validation's result, the scope the Mutation Gate analyzed, and the
+// last integral result validation by change reads.
+export const RECORDS = {
+  validation: "reports/validation.json",
+  mutationScope: "reports/mutation/scope.json",
+  integralStatus: "reports/integral-status.json",
+};
+
 export function readJson(file) {
   return JSON.parse(readFileSync(file, "utf8"));
 }
