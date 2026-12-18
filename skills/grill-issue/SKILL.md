@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 One run takes an issue from `needs-info` to labeled, workable tickets. It composes four other skills by name: `grilling`, `domain-modeling`, `to-spec`, `to-tickets`. Read each one's `SKILL.md` when its phase starts, and follow it except where this file overrides it. Look for `<name>/SKILL.md` beside this skill first, then in the harness's other skill directories: a sandbox can mirror each skill at a different path. If a skill is in none of them, stop and tell the user which one.
 
-Talk to the user in Brazilian Portuguese throughout. What lands in the tracker (spec, tickets, comments) keeps the language the repository already uses.
+Talk to the user in Brazilian Portuguese throughout, in **plain style**: every message, from the opening re-pitch through each grilling question to both checkpoints, gives the little context the user needs to follow it, follows the ASD-STE100 Simplified Technical English rules in Portuguese (short sentences, one idea each, active voice), and names things with the ubiquitous language of the repo's `GLOSSARY.md` (follow `GLOSSARY-MAP.md` if there is one). A question states the situation before it asks. What lands in the tracker (spec, tickets, comments) keeps the language the repository already uses.
 
 The argument is the issue reference (number or URL). Read and write the tracker the way the repo's `docs/agents/issue-tracker.md` says; without one, use `gh`.
 
@@ -16,11 +16,11 @@ The argument is the issue reference (number or URL). Read and write the tracker 
 
 1. Fetch the issue: body, comments and labels. If it lacks `needs-info`, say so and continue.
 2. Read the `grilling` and `domain-modeling` skills.
-3. Write the first message as a **re-pitch** of the issue: a little context, in Portuguese that follows the ASD-STE100 Simplified Technical English rules (short sentences, one idea each, active voice), in the ubiquitous language of the repo's `GLOSSARY.md` (follow `GLOSSARY-MAP.md` if there is one). Then ask round 1.
+3. Write the first message as a **re-pitch** of the issue in plain style. Then ask round 1.
 
 ## 2. Grill
 
-Run `grilling` and `domain-modeling` as written, in the issue's repository: glossary terms and ADRs land there as they resolve.
+Run `grilling` and `domain-modeling` as written, in the issue's repository: glossary terms and ADRs land there as they resolve. Every round is in plain style: each question's body explains the situation behind the decision before the options.
 
 **Done when** the frontier is empty.
 
