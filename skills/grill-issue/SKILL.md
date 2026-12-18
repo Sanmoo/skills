@@ -26,7 +26,7 @@ Run `grilling` and `domain-modeling` as written, in the issue's repository: glos
 
 ## 3. Understanding checkpoint
 
-Summarize the shared understanding and ask the user to confirm it and pick one outcome:
+Summarize the shared understanding, then ask one grilling-format question: confirm it and pick one outcome, with your recommended outcome and its reason after the ➡️, as in every round:
 
 - **Spec**: continue to step 4.
 - **Wontfix**: comment the reason on the issue, swap `needs-info` for `wontfix`, close it. Done.
