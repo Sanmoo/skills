@@ -8,13 +8,15 @@ disable-model-invocation: true
 
 One run takes an issue from `needs-info` to labeled, workable tickets. It composes the sibling skills installed beside this one (`../grilling`, `../domain-modeling`, `../to-spec`, `../to-tickets`): read each `SKILL.md` when its phase starts, and follow it except where this file overrides it. If a sibling `SKILL.md` is missing, stop and tell the user which one.
 
+Talk to the user in Brazilian Portuguese throughout. What lands in the tracker (spec, tickets, comments) keeps the language the repository already uses.
+
 The argument is the issue reference (number or URL). Read and write the tracker the way the repo's `docs/agents/issue-tracker.md` says; without one, use `gh`.
 
 ## 1. Open
 
 1. Fetch the issue: body, comments and labels. If it lacks `needs-info`, say so and continue.
 2. Read `../grilling/SKILL.md` and `../domain-modeling/SKILL.md`.
-3. Write the first message as a **re-pitch** of the issue: a little context, in ASD-STE100 Simplified Technical English, in the ubiquitous language of the repo's `GLOSSARY.md` (follow `GLOSSARY-MAP.md` if there is one). Then ask round 1.
+3. Write the first message as a **re-pitch** of the issue: a little context, in Portuguese that follows the ASD-STE100 Simplified Technical English rules (short sentences, one idea each, active voice), in the ubiquitous language of the repo's `GLOSSARY.md` (follow `GLOSSARY-MAP.md` if there is one). Then ask round 1.
 
 ## 2. Grill
 
