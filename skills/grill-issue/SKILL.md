@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Grill Issue
 
-One run takes an issue from `needs-info` to labeled, workable tickets. It composes the sibling skills installed beside this one (`../grilling`, `../domain-modeling`, `../to-spec`, `../to-tickets`): read each `SKILL.md` when its phase starts, and follow it except where this file overrides it. If a sibling `SKILL.md` is missing, stop and tell the user which one.
+One run takes an issue from `needs-info` to labeled, workable tickets. It composes four other skills by name: `grilling`, `domain-modeling`, `to-spec`, `to-tickets`. Read each one's `SKILL.md` when its phase starts, and follow it except where this file overrides it. Look for `<name>/SKILL.md` beside this skill first, then in the harness's other skill directories: a sandbox can mirror each skill at a different path. If a skill is in none of them, stop and tell the user which one.
 
 Talk to the user in Brazilian Portuguese throughout. What lands in the tracker (spec, tickets, comments) keeps the language the repository already uses.
 
@@ -15,7 +15,7 @@ The argument is the issue reference (number or URL). Read and write the tracker 
 ## 1. Open
 
 1. Fetch the issue: body, comments and labels. If it lacks `needs-info`, say so and continue.
-2. Read `../grilling/SKILL.md` and `../domain-modeling/SKILL.md`.
+2. Read the `grilling` and `domain-modeling` skills.
 3. Write the first message as a **re-pitch** of the issue: a little context, in Portuguese that follows the ASD-STE100 Simplified Technical English rules (short sentences, one idea each, active voice), in the ubiquitous language of the repo's `GLOSSARY.md` (follow `GLOSSARY-MAP.md` if there is one). Then ask round 1.
 
 ## 2. Grill
@@ -34,7 +34,7 @@ Summarize the shared understanding and ask the user to confirm it and pick one o
 
 ## 4. Publish checkpoint
 
-Read `../to-spec/SKILL.md` and draft the spec from its template. Then decide the split: if the implementation fits in one fresh context window as a single vertical slice, it is **one ticket**, the issue itself; otherwise read `../to-tickets/SKILL.md` and draft the tickets with their blocking edges.
+Read the `to-spec` skill and draft the spec from its template. Then decide the split: if the implementation fits in one fresh context window as a single vertical slice, it is **one ticket**, the issue itself; otherwise read the `to-tickets` skill and draft the tickets with their blocking edges.
 
 Propose a label for each ticket with a one-line reason. When the repo's `docs/agents/triage-labels.md` exists, it decides; otherwise:
 
