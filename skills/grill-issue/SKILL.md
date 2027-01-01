@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Grill Issue
 
-One run takes an issue from `needs-info` to labeled, workable tickets. It composes four other skills by name: `grilling`, `domain-modeling`, `to-spec`, `to-tickets`. Read each one's `SKILL.md` when its phase starts, and follow it except where this file overrides it. Look for `<name>/SKILL.md` beside this skill first, then in the harness's other skill directories: a sandbox can mirror each skill at a different path. If a skill is in none of them, stop and tell the user which one.
+One run takes an issue from `needs-info` to labeled, workable tickets. It composes five other skills by name: `grilling`, `domain-modeling`, `to-spec`, `to-tickets`, `spec-review`. Read each one's `SKILL.md` when its phase starts, and follow it except where this file overrides it. Look for `<name>/SKILL.md` beside this skill first, then in the harness's other skill directories: a sandbox can mirror each skill at a different path. If a skill is in none of them, stop and tell the user which one.
 
 Talk to the user in Brazilian Portuguese throughout, in **plain style**: every message, from the opening re-pitch through each grilling question to both checkpoints, gives the little context the user needs to follow it, follows the ASD-STE100 Simplified Technical English rules in Portuguese (short sentences, one idea each, active voice), and names things with the ubiquitous language of the repo's `GLOSSARY.md` (follow `GLOSSARY-MAP.md` if there is one). A question states the situation before it asks. What lands in the tracker (spec, tickets, comments) keeps the language the repository already uses.
 
@@ -43,6 +43,8 @@ Propose a label for each ticket with a one-line reason. When the repo's `docs/ag
 - `ready-for-human` otherwise.
 
 A ticket gets `ready-for-agent` or `factory:ready-for-agent`, one of the two.
+
+Read the `spec-review` skill and run it once on the whole draft, spec and tickets together, before asking for approval.
 
 Ask all of it as one grilling-format round: the test seams (`to-spec`'s check), one ticket or the breakdown (`to-tickets`' quiz), and the labels. Iterate until the user approves.
 
