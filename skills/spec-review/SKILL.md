@@ -24,7 +24,7 @@ Each artifact is reviewed **once per publication**, in the most complete form it
 - **Draft** (the usual case: another skill or the user is about to publish): review it before asking the user to approve it, or before publishing when nobody asks for approval.
 - **Already published** (the user passed an issue or a path): fetch the body, the comments, and the parent spec or sub-issues, the way the repo's tracker doc says.
 
-Write these to a new temporary directory outside the repository, one file each, so a reviewer can be handed exactly its own:
+In a new temporary directory outside the repository, make one directory per axis holding only the material step 2 gives it, so neither reviewer finds the other's files beside its own:
 
 - `request.md`: the original request, in the user's words.
 - `decisions.md`: the decisions the user made, consolidated. For an artifact already published, the ones its body and comments record.
